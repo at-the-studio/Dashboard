@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bot Dashboard</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #1a1a2e; color: #e0e0e0; font-family: 'Segoe UI', sans-serif; padding: 20px; }
+  h1 { color: #c084fc; margin-bottom: 24px; font-size: 1.6rem; letter-spacing: 1px; }
+  h2 { color: #a78bfa; font-size: 1.1rem; margin-bottom: 14px; }
+
+  /* Status Cards */
+  .cards { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 32px; }
+  .card { background: #16213e; border: 1px solid #2d2d5e; border-radius: 12px; padding: 20px; flex: 1; min-width: 220px; }
+  .card-header { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; }
+  .dot.online { background: #4ade80; box-shadow: 0 0 8px #4ade80; }
+  .dot.offline { background: #f87171; box-shadow: 0 0 8px #f87171; }
+  .dot.loading { background: #facc15; animation: pulse 1s infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.4; } }
+  .bot-name { font-size: 1.1rem; font-weight: 600; color: #e2e8f0; }
+  .card-stats { font-size: 0.8rem; color: #94a3b8; margin-bottom: 14px; line-height: 1.8; }
+  .card-stats span { color: #cbd5e1; }
+  .btn-group { display: flex; gap: 8px; }
+  button { border: none; border-radius: 6px; padding: 6px 14px; font-size: 0.82rem; cursor: pointer; font-weight: 500; transition: opacity 0.2s; }
+  button:hover { opacity: 0.8; }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn-start { background: #4ade80; color: #0f2009; }
+  .btn-stop { background: #f87171; color: #2d0808; }
+  .btn-restart { background: #facc15; color: #1a1000; }
+
+  /* Logs */
+  .section { background: #16213e; border: 1px solid #2d2d5e; border-radius: 12px; padding: 20px; margin-bottom: 24px; }
+  .log-tabs { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+  .tab { padding: 6px 16px; border-radius: 6px; cursor: pointer; font-size: 0.85rem; background: #0f172a; color: #94a3b8; border: 1px solid #2d2d5e; }
+  .tab.active { background: #6d28d9; color: white; border-color: #6d28d9; }
+  .log-type-tabs { display: flex; gap: 6px; margin-bottom: 8px; }
+  .log-type-tab { padding: 3px 12px; border-radius: 4px; cursor: pointer; font-size: 0.78rem; background: #0f172a; color: #64748b; border: 1px solid #1e293b; }
+  .log-type-tab.active { background: #1e40af; color: #bfdbfe; border-color: #1e40af; }
+  .log-box { background: #0d0d1a; border-radius: 8px; padding: 14px; height: 320px; overflow-y: auto; font-family: 'Cascadia Code', 'Fira Code', monospace; font-size: 0.78rem; line-height: 1.6; color: #94a3b8; white-space: pre-wrap; word-break: break-all; }
+  .log-box::-webkit-scrollbar { width: 6px; }
+  .log-box::-webkit-scrollbar-track { background: #0d0d1a; }
+  .log-box::-webkit-scrollbar-thumb { background: #2d2d5e; border-radius: 3px; }
+  .auto-scroll-label { font-size: 0.78rem; color: #64748b; display: flex; align-items: center; gap: 6px; margin-top: 8px; cursor: pointer; }
+
+  /* Config */
+  .config-select { background: #0f172a; color: #e2e8f0; border: 1px solid #2d2d5e; border-radius: 6px; padding: 6px 12px; font-size: 0.85rem; margin-bottom: 12px; }
+  .config-area { width: 100%; background: #0d0d1a; color: #94a3b8; border: 1px solid #2d2d5e; border-radius: 8px; padding: 14px; font-family: monospace; font-size: 0.78rem; height: 280px; resize: vertical; line-height: 1.6; }
+  .config-area:focus { outline: none; border-color: #6d28d9; }
+  .save-btn { background: #6d28d9; color: white; padding: 8px 20px; border-radius: 6px; margin-top: 10px; font-size: 0.85rem; }
+  .save-status { font-size: 0.8rem; color: #4ade80; margin-left: 12px; display: none; }
+
+  .refresh-info { font-size: 0.75rem; color: #475569; margin-top: 8px; }
+</style>
+</head>
+<body>
+
+<h1>⚙️ Bot Dashboard</h1>
+
+<!-- Status Cards -->
+<div class="cards" id="cards">
+  <div class="card"><div class="card-header"><div class="dot loading"></div><span class="bot-name">Loading...</span></div></div>
+</div>
+
+<!-- Logs -->
+<div class="section">
+  <h2>📋 Logs</h2>
+  <div class="log-tabs" id="log-tabs"></div>
+  <div class="log-type-tabs">
+    <div class="log-type-tab active" onclick="setLogType('out', this)">stdout</div>
+    <div class="log-type-tab" onclick="setLogType('err', this)">stderr</div>
+  </div>
+  <div class="log-box" id="log-box">Select a bot above to view logs.</div>
+  <label class="auto-scroll-label">
+    <input type="checkbox" id="auto-scroll" checked> Auto-scroll to bottom
+  </label>
+  <div class="refresh-info">Refreshes every 3 seconds</div>
+</div>
+
+<!-- Config Editor -->
+<div class="section">
+  <h2>🔧 Config Editor</h2>
+  <select class="config-select" id="config-select" onchange="loadConfig()">
+    <option value="">-- Select a bot --</option>
+  </select>
+  <br>
+  <textarea class="config-area" id="config-area" placeholder="Select a bot to edit its .env file..."></textarea>
+  <br>
+  <button class="save-btn" onclick="saveConfig()">Save .env</button>
+  <span class="save-status" id="save-status">✅ Saved!</span>
+</div>
+
+<script>
+const BOTS = {};
+let activeLogBot = null;
+let activeLogType = 'out';
+let logRefreshTimer = null;
+
+async function fetchStatus() {
+  try {
+    const res = await fetch('/api/status');
+    const data = await res.json();
+    renderCards(data);
+    // Populate config select if empty
+    if (document.getElementById('config-select').options.length <= 1) {
+      for (const [id, info] of Object.entries(data)) {
+        BOTS[id] = info;
+        const opt = document.createElement('option');
+        opt.value = id;
+        opt.textContent = info.label;
+        document.getElementById('config-select').appendChild(opt);
+        // Add log tab
+        addLogTab(id, info.label);
+      }
+      if (Object.keys(data).length > 0) {
+        activeLogBot = Object.keys(data)[0];
+        document.querySelector('.tab')?.classList.add('active');
+        startLogRefresh();
+      }
+    } else {
+      // Just update status indicators
+      for (const [id, info] of Object.entries(data)) {
+        const dot = document.getElementById(`dot-${id}`);
+        const stat = document.getElementById(`stat-${id}`);
+        if (dot) {
+          dot.className = 'dot ' + (info.online ? 'online' : 'offline');
+        }
+        if (stat) {
+          stat.innerHTML = `Status: <span>${info.status}</span><br>Memory: <span>${info.memory_mb} MB</span><br>Restarts: <span>${info.restarts}</span>`;
+        }
+      }
+    }
+  } catch(e) {
+    console.error('Status fetch error:', e);
+  }
+}
+
+function renderCards(data) {
+  const container = document.getElementById('cards');
+  container.innerHTML = '';
+  for (const [id, info] of Object.entries(data)) {
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML = `
+      <div class="card-header">
+        <div class="dot ${info.online ? 'online' : 'offline'}" id="dot-${id}"></div>
+        <span class="bot-name">${info.label}</span>
+      </div>
+      <div class="card-stats" id="stat-${id}">
+        Status: <span>${info.status}</span><br>
+        Memory: <span>${info.memory_mb} MB</span><br>
+        Restarts: <span>${info.restarts}</span>
+      </div>
+      <div class="btn-group">
+        <button class="btn-start" onclick="botAction('${id}', 'start', this)">Start</button>
+        <button class="btn-stop" onclick="botAction('${id}', 'stop', this)">Stop</button>
+        <button class="btn-restart" onclick="botAction('${id}', 'restart', this)">Restart</button>
+      </div>
+    `;
+    container.appendChild(card);
+  }
+}
+
+function addLogTab(id, label) {
+  const tabs = document.getElementById('log-tabs');
+  const tab = document.createElement('div');
+  tab.className = 'tab' + (tabs.children.length === 0 ? ' active' : '');
+  tab.id = `tab-${id}`;
+  tab.textContent = label;
+  tab.onclick = () => switchLogBot(id, tab);
+  tabs.appendChild(tab);
+}
+
+function switchLogBot(id, el) {
+  activeLogBot = id;
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  el.classList.add('active');
+  refreshLog();
+}
+
+function setLogType(type, el) {
+  activeLogType = type;
+  document.querySelectorAll('.log-type-tab').forEach(t => t.classList.remove('active'));
+  el.classList.add('active');
+  refreshLog();
+}
+
+async function refreshLog() {
+  if (!activeLogBot) return;
+  try {
+    const res = await fetch(`/api/logs/${activeLogBot}?type=${activeLogType}`);
+    const data = await res.json();
+    const box = document.getElementById('log-box');
+    box.textContent = data.log || '[No output]';
+    if (document.getElementById('auto-scroll').checked) {
+      box.scrollTop = box.scrollHeight;
+    }
+  } catch(e) {}
+}
+
+function startLogRefresh() {
+  if (logRefreshTimer) clearInterval(logRefreshTimer);
+  refreshLog();
+  logRefreshTimer = setInterval(refreshLog, 3000);
+}
+
+async function botAction(name, action, btn) {
+  btn.disabled = true;
+  try {
+    await fetch(`/api/bot/${name}/${action}`, { method: 'POST' });
+    setTimeout(fetchStatus, 1500);
+  } catch(e) {}
+  setTimeout(() => { btn.disabled = false; }, 2000);
+}
+
+async function loadConfig() {
+  const name = document.getElementById('config-select').value;
+  if (!name) { document.getElementById('config-area').value = ''; return; }
+  try {
+    const res = await fetch(`/api/config/${name}`);
+    const data = await res.json();
+    document.getElementById('config-area').value = data.content || '';
+  } catch(e) {}
+}
+
+async function saveConfig() {
+  const name = document.getElementById('config-select').value;
+  if (!name) return;
+  const content = document.getElementById('config-area').value;
+  try {
+    const res = await fetch(`/api/config/${name}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content })
+    });
+    const data = await res.json();
+    const status = document.getElementById('save-status');
+    status.textContent = data.ok ? '✅ Saved!' : '❌ Error: ' + data.error;
+    status.style.display = 'inline';
+    setTimeout(() => { status.style.display = 'none'; }, 3000);
+  } catch(e) {}
+}
+
+// Initial load + auto-refresh status
+fetchStatus();
+setInterval(fetchStatus, 5000);
+</script>
+</body>
+</html>
