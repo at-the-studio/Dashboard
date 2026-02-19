@@ -3,248 +3,520 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Bot Dashboard</title>
+<title>Bot Launcher</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { background: #1a1a2e; color: #e0e0e0; font-family: 'Segoe UI', sans-serif; padding: 20px; }
-  h1 { color: #c084fc; margin-bottom: 24px; font-size: 1.6rem; letter-spacing: 1px; }
-  h2 { color: #a78bfa; font-size: 1.1rem; margin-bottom: 14px; }
+  body { background: #1a1a2e; color: #e0e0e0; font-family: 'Segoe UI', sans-serif; padding: 16px; height: 100vh; display: flex; flex-direction: column; }
 
-  /* Status Cards */
-  .cards { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 32px; }
-  .card { background: #16213e; border: 1px solid #2d2d5e; border-radius: 12px; padding: 20px; flex: 1; min-width: 220px; }
-  .card-header { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+  /* Top bar */
+  .topbar { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; flex-shrink: 0; }
+  .topbar h1 { color: #c084fc; font-size: 1.4rem; letter-spacing: 1px; }
+  .topbar-btns { margin-left: auto; display: flex; gap: 8px; }
+
+  /* Three-column layout */
+  .columns { display: flex; gap: 12px; flex: 1; min-height: 0; }
+  .column { flex: 1; display: flex; flex-direction: column; background: #16213e; border: 1px solid #2d2d5e; border-radius: 12px; overflow: hidden; min-width: 0; }
+
+  /* Column header (status + buttons) */
+  .col-header { padding: 14px 16px 12px; border-bottom: 1px solid #2d2d5e; flex-shrink: 0; }
+  .col-title { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
   .dot { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; }
-  .dot.online { background: #4ade80; box-shadow: 0 0 8px #4ade80; }
-  .dot.offline { background: #f87171; box-shadow: 0 0 8px #f87171; }
-  .dot.loading { background: #facc15; animation: pulse 1s infinite; }
+  .dot.running { background: #4ade80; box-shadow: 0 0 8px #4ade80; }
+  .dot.starting { background: #facc15; animation: pulse 1s infinite; }
+  .dot.stopped { background: #6b7280; }
+  .dot.error { background: #f87171; box-shadow: 0 0 8px #f87171; }
   @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.4; } }
-  .bot-name { font-size: 1.1rem; font-weight: 600; color: #e2e8f0; }
-  .card-stats { font-size: 0.8rem; color: #94a3b8; margin-bottom: 14px; line-height: 1.8; }
-  .card-stats span { color: #cbd5e1; }
-  .btn-group { display: flex; gap: 8px; }
-  button { border: none; border-radius: 6px; padding: 6px 14px; font-size: 0.82rem; cursor: pointer; font-weight: 500; transition: opacity 0.2s; }
+  .bot-name { font-size: 1.05rem; font-weight: 600; color: #e2e8f0; }
+  .col-stats { font-size: 0.75rem; color: #94a3b8; line-height: 1.7; margin-bottom: 10px; }
+  .col-stats span { color: #cbd5e1; }
+  .btn-group { display: flex; gap: 6px; }
+  button { border: none; border-radius: 5px; padding: 5px 12px; font-size: 0.78rem; cursor: pointer; font-weight: 500; transition: opacity 0.2s; }
   button:hover { opacity: 0.8; }
-  button:disabled { opacity: 0.4; cursor: not-allowed; }
   .btn-start { background: #4ade80; color: #0f2009; }
   .btn-stop { background: #f87171; color: #2d0808; }
   .btn-restart { background: #facc15; color: #1a1000; }
+  .btn-clear { background: #334155; color: #94a3b8; }
+  .btn-all { background: #6d28d9; color: white; padding: 6px 16px; }
 
-  /* Logs */
-  .section { background: #16213e; border: 1px solid #2d2d5e; border-radius: 12px; padding: 20px; margin-bottom: 24px; }
-  .log-tabs { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
-  .tab { padding: 6px 16px; border-radius: 6px; cursor: pointer; font-size: 0.85rem; background: #0f172a; color: #94a3b8; border: 1px solid #2d2d5e; }
-  .tab.active { background: #6d28d9; color: white; border-color: #6d28d9; }
-  .log-type-tabs { display: flex; gap: 6px; margin-bottom: 8px; }
-  .log-type-tab { padding: 3px 12px; border-radius: 4px; cursor: pointer; font-size: 0.78rem; background: #0f172a; color: #64748b; border: 1px solid #1e293b; }
-  .log-type-tab.active { background: #1e40af; color: #bfdbfe; border-color: #1e40af; }
-  .log-box { background: #0d0d1a; border-radius: 8px; padding: 14px; height: 320px; overflow-y: auto; font-family: 'Cascadia Code', 'Fira Code', monospace; font-size: 0.78rem; line-height: 1.6; color: #94a3b8; white-space: pre-wrap; word-break: break-all; }
-  .log-box::-webkit-scrollbar { width: 6px; }
+  /* Log area */
+  .log-wrap { flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 8px 10px 10px; }
+  .log-box { flex: 1; background: #0d0d1a; border-radius: 8px; padding: 10px; overflow-y: auto; font-family: 'Cascadia Code', 'Fira Code', monospace; font-size: 0.72rem; line-height: 1.55; color: #94a3b8; white-space: pre-wrap; word-break: break-all; min-height: 0; }
+  .log-box::-webkit-scrollbar { width: 5px; }
   .log-box::-webkit-scrollbar-track { background: #0d0d1a; }
   .log-box::-webkit-scrollbar-thumb { background: #2d2d5e; border-radius: 3px; }
-  .auto-scroll-label { font-size: 0.78rem; color: #64748b; display: flex; align-items: center; gap: 6px; margin-top: 8px; cursor: pointer; }
+  .log-line-err { color: #f87171; }
+  .log-line-system { color: #a78bfa; font-style: italic; }
+  .log-line-ok { color: #4ade80; }
+  .log-line-warn { color: #facc15; }
 
-  /* Config */
-  .config-select { background: #0f172a; color: #e2e8f0; border: 1px solid #2d2d5e; border-radius: 6px; padding: 6px 12px; font-size: 0.85rem; margin-bottom: 12px; }
-  .config-area { width: 100%; background: #0d0d1a; color: #94a3b8; border: 1px solid #2d2d5e; border-radius: 8px; padding: 14px; font-family: monospace; font-size: 0.78rem; height: 280px; resize: vertical; line-height: 1.6; }
+  /* Config (collapsible at bottom) */
+  .config-bar { flex-shrink: 0; margin-top: 12px; }
+  .config-toggle { background: #16213e; border: 1px solid #2d2d5e; border-radius: 8px; padding: 10px 16px; cursor: pointer; color: #a78bfa; font-size: 0.85rem; width: 100%; text-align: left; }
+  .config-toggle:hover { border-color: #6d28d9; }
+  .config-panel { display: none; background: #16213e; border: 1px solid #2d2d5e; border-top: none; border-radius: 0 0 8px 8px; padding: 16px; }
+  .config-panel.open { display: block; }
+  .config-select { background: #0f172a; color: #e2e8f0; border: 1px solid #2d2d5e; border-radius: 6px; padding: 6px 12px; font-size: 0.82rem; margin-right: 8px; }
+  .config-area { width: 100%; background: #0d0d1a; color: #94a3b8; border: 1px solid #2d2d5e; border-radius: 8px; padding: 12px; font-family: monospace; font-size: 0.75rem; height: 300px; resize: vertical; line-height: 1.6; margin-top: 10px; }
   .config-area:focus { outline: none; border-color: #6d28d9; }
-  .save-btn { background: #6d28d9; color: white; padding: 8px 20px; border-radius: 6px; margin-top: 10px; font-size: 0.85rem; }
-  .save-status { font-size: 0.8rem; color: #4ade80; margin-left: 12px; display: none; }
+  .save-btn { background: #6d28d9; color: white; padding: 6px 16px; border-radius: 6px; margin-top: 8px; font-size: 0.82rem; }
+  .save-status { font-size: 0.78rem; color: #4ade80; margin-left: 10px; display: none; }
 
-  .refresh-info { font-size: 0.75rem; color: #475569; margin-top: 8px; }
+  /* Status controls */
+  .status-bar { display: flex; align-items: center; gap: 8px; margin-left: 16px; }
+  .status-input { background: #0f172a; color: #e2e8f0; border: 1px solid #2d2d5e; border-radius: 5px; padding: 5px 10px; font-size: 0.78rem; width: 220px; }
+  .status-input:focus { outline: none; border-color: #6d28d9; }
+  .status-select { background: #0f172a; color: #e2e8f0; border: 1px solid #2d2d5e; border-radius: 5px; padding: 5px 8px; font-size: 0.78rem; }
+  .btn-status { background: #6d28d9; color: white; padding: 5px 12px; font-size: 0.78rem; }
+
+  /* Claude Chat Panel */
+  .btn-chat { background: #6d28d9; color: white; padding: 6px 14px; font-size: 0.82rem; border-radius: 5px; }
+  .chat-panel { display: none; position: fixed; right: 0; top: 0; width: 420px; height: 100vh; background: #16213e; border-left: 2px solid #6d28d9; z-index: 100; flex-direction: column; box-shadow: -4px 0 20px rgba(0,0,0,0.5); }
+  .chat-panel.open { display: flex; }
+  .chat-header { padding: 12px 16px; border-bottom: 1px solid #2d2d5e; display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+  .chat-header h2 { color: #c084fc; font-size: 1rem; flex: 1; }
+  .chat-header button { font-size: 0.72rem; padding: 4px 10px; }
+  .btn-new-chat { background: #334155; color: #94a3b8; }
+  .btn-close-chat { background: #334155; color: #f87171; }
+  .chat-messages { flex: 1; overflow-y: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+  .chat-messages::-webkit-scrollbar { width: 5px; }
+  .chat-messages::-webkit-scrollbar-track { background: #16213e; }
+  .chat-messages::-webkit-scrollbar-thumb { background: #2d2d5e; border-radius: 3px; }
+  .chat-msg { padding: 8px 12px; border-radius: 8px; font-size: 0.82rem; line-height: 1.55; max-width: 95%; word-wrap: break-word; white-space: pre-wrap; }
+  .chat-msg.user { background: #6d28d9; color: white; align-self: flex-end; border-bottom-right-radius: 2px; }
+  .chat-msg.assistant { background: #0d0d1a; color: #e2e8f0; align-self: flex-start; border-bottom-left-radius: 2px; border: 1px solid #2d2d5e; }
+  .chat-msg.assistant .cost { font-size: 0.65rem; color: #64748b; margin-top: 4px; }
+  .chat-msg.error { background: #2d0808; color: #f87171; align-self: flex-start; border: 1px solid #f87171; }
+  .chat-msg.system-msg { background: transparent; color: #64748b; align-self: center; font-size: 0.72rem; font-style: italic; padding: 4px 8px; }
+  .chat-input-area { padding: 10px 12px; border-top: 1px solid #2d2d5e; flex-shrink: 0; display: flex; flex-direction: column; gap: 6px; }
+  .chat-attach-row { display: flex; gap: 6px; align-items: center; }
+  .chat-attach-row select { background: #0f172a; color: #94a3b8; border: 1px solid #2d2d5e; border-radius: 4px; padding: 3px 8px; font-size: 0.72rem; }
+  .btn-attach { background: #334155; color: #94a3b8; font-size: 0.72rem; padding: 3px 8px; }
+  .chat-input-row { display: flex; gap: 8px; }
+  .chat-input { flex: 1; background: #0d0d1a; color: #e2e8f0; border: 1px solid #2d2d5e; border-radius: 6px; padding: 8px 12px; font-size: 0.82rem; font-family: inherit; resize: none; min-height: 38px; max-height: 120px; }
+  .chat-input:focus { outline: none; border-color: #6d28d9; }
+  .btn-send { background: #6d28d9; color: white; padding: 8px 16px; font-size: 0.82rem; border-radius: 6px; align-self: flex-end; }
+  .btn-send:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn-stop-claude { background: #f87171; color: #2d0808; padding: 8px 16px; font-size: 0.82rem; border-radius: 6px; align-self: flex-end; display: none; }
+  .typing-indicator { color: #64748b; font-size: 0.72rem; font-style: italic; padding: 0 4px; }
 </style>
 </head>
 <body>
 
-<h1>⚙️ Bot Dashboard</h1>
-
-<!-- Status Cards -->
-<div class="cards" id="cards">
-  <div class="card"><div class="card-header"><div class="dot loading"></div><span class="bot-name">Loading...</span></div></div>
-</div>
-
-<!-- Logs -->
-<div class="section">
-  <h2>📋 Logs</h2>
-  <div class="log-tabs" id="log-tabs"></div>
-  <div class="log-type-tabs">
-    <div class="log-type-tab active" onclick="setLogType('out', this)">stdout</div>
-    <div class="log-type-tab" onclick="setLogType('err', this)">stderr</div>
+<div class="topbar">
+  <h1>Bot Launcher</h1>
+  <div class="status-bar">
+    <input class="status-input" id="status-text" placeholder="Lang's status..." />
+    <select class="status-select" id="status-presence">
+      <option value="dnd">DND</option>
+      <option value="online">Online</option>
+      <option value="idle">Idle</option>
+    </select>
+    <button class="btn-status" onclick="setStatus()">Set</button>
   </div>
-  <div class="log-box" id="log-box">Select a bot above to view logs.</div>
-  <label class="auto-scroll-label">
-    <input type="checkbox" id="auto-scroll" checked> Auto-scroll to bottom
-  </label>
-  <div class="refresh-info">Refreshes every 3 seconds</div>
+  <div class="topbar-btns">
+    <button class="btn-chat" onclick="toggleChat()">Claude Chat</button>
+    <button class="btn-all btn-start" onclick="allAction('start')">Start All</button>
+    <button class="btn-all btn-stop" onclick="allAction('stop')">Stop All</button>
+  </div>
 </div>
 
-<!-- Config Editor -->
-<div class="section">
-  <h2>🔧 Config Editor</h2>
-  <select class="config-select" id="config-select" onchange="loadConfig()">
-    <option value="">-- Select a bot --</option>
-  </select>
-  <br>
-  <textarea class="config-area" id="config-area" placeholder="Select a bot to edit its .env file..."></textarea>
-  <br>
-  <button class="save-btn" onclick="saveConfig()">Save .env</button>
-  <span class="save-status" id="save-status">✅ Saved!</span>
+<!-- Claude Chat Panel -->
+<div class="chat-panel" id="chat-panel">
+  <div class="chat-header">
+    <h2>Claude Code</h2>
+    <button class="btn-new-chat" onclick="newChat()">New Chat</button>
+    <button class="btn-close-chat" onclick="toggleChat()">Close</button>
+  </div>
+  <div class="chat-messages" id="chat-messages"></div>
+  <div class="chat-input-area">
+    <div class="chat-attach-row">
+      <select id="attach-bot">
+        <option value="">Attach logs from...</option>
+        <option value="lang">Lang logs</option>
+        <option value="gardener">Gardener logs</option>
+        <option value="groundskeeper">Groundskeeper logs</option>
+      </select>
+      <button class="btn-attach" onclick="attachLogs()">Attach</button>
+      <span class="typing-indicator" id="typing-indicator"></span>
+    </div>
+    <div class="chat-input-row">
+      <textarea class="chat-input" id="chat-input" placeholder="Ask Claude about errors, code, etc..." rows="1" onkeydown="chatKeyDown(event)"></textarea>
+      <button class="btn-send" id="btn-send" onclick="sendChatMessage()">Send</button>
+      <button class="btn-stop-claude" id="btn-stop-claude" onclick="stopClaude()">Stop</button>
+    </div>
+  </div>
+</div>
+
+<!-- Three columns -->
+<div class="columns" id="columns">
+  <div class="column"><div class="col-header"><div class="col-title"><div class="dot starting"></div><span class="bot-name">Loading...</span></div></div><div class="log-wrap"><div class="log-box"></div></div></div>
+</div>
+
+<!-- Config editor (collapsed by default) -->
+<div class="config-bar">
+  <button class="config-toggle" onclick="toggleConfig()">Config Editor</button>
+  <div class="config-panel" id="config-panel">
+    <select class="config-select" id="config-select" onchange="loadConfig()">
+      <option value="">-- Select bot --</option>
+    </select>
+    <button class="save-btn" onclick="saveConfig()">Save</button>
+    <span class="save-status" id="save-status">Saved!</span>
+    <textarea class="config-area" id="config-area" placeholder="Select a bot and file to edit..."></textarea>
+  </div>
 </div>
 
 <script>
-const BOTS = {};
-let activeLogBot = null;
-let activeLogType = 'out';
-let logRefreshTimer = null;
+let botIds = [];
+let botsInit = false;
+
+function formatUptime(seconds) {
+  if (!seconds) return '--';
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = seconds % 60;
+  if (h > 0) return `${h}h ${m}m`;
+  if (m > 0) return `${m}m ${s}s`;
+  return `${s}s`;
+}
+
+function classifyLine(line) {
+  if (line.includes('[err]') || line.includes('Error') || line.includes('Traceback') || line.includes('Exception'))
+    return 'log-line-err';
+  if (line.includes('[SYSTEM]'))
+    return 'log-line-system';
+  if (line.includes('[OK]') || line.includes('\u2705') || line.includes('successfully'))
+    return 'log-line-ok';
+  if (line.includes('\u26a0') || line.includes('WARN') || line.includes('WARNING'))
+    return 'log-line-warn';
+  return '';
+}
+
+function renderColumns(data) {
+  const container = document.getElementById('columns');
+  container.innerHTML = '';
+  const sel = document.getElementById('config-select');
+
+  for (const [id, info] of Object.entries(data)) {
+    botIds.push(id);
+
+    // Config select options (one per editable file)
+    const files = info.files || ['.env'];
+    for (const fname of files) {
+      const opt = document.createElement('option');
+      opt.value = `${id}:${fname}`;
+      opt.textContent = `${info.label} — ${fname}`;
+      sel.appendChild(opt);
+    }
+
+    // Column
+    const col = document.createElement('div');
+    col.className = 'column';
+    col.id = `col-${id}`;
+    col.innerHTML = `
+      <div class="col-header">
+        <div class="col-title">
+          <div class="dot ${info.status}" id="dot-${id}"></div>
+          <span class="bot-name">${info.label}</span>
+        </div>
+        <div class="col-stats" id="stat-${id}">
+          Status: <span>${info.status}</span> &middot; Mem: <span>${info.memory_mb} MB</span> &middot; Up: <span>${formatUptime(info.uptime)}</span>
+        </div>
+        <div class="btn-group">
+          <button class="btn-start" onclick="botAction('${id}', 'start')">Start</button>
+          <button class="btn-stop" onclick="botAction('${id}', 'stop')">Stop</button>
+          <button class="btn-restart" onclick="botAction('${id}', 'restart')">Restart</button>
+          <button class="btn-clear" onclick="clearLog('${id}')">Clear</button>
+        </div>
+      </div>
+      <div class="log-wrap">
+        <div class="log-box" id="log-${id}">[Starting...]</div>
+      </div>
+    `;
+    container.appendChild(col);
+  }
+}
 
 async function fetchStatus() {
   try {
     const res = await fetch('/api/status');
     const data = await res.json();
-    renderCards(data);
-    // Populate config select if empty
-    if (document.getElementById('config-select').options.length <= 1) {
-      for (const [id, info] of Object.entries(data)) {
-        BOTS[id] = info;
-        const opt = document.createElement('option');
-        opt.value = id;
-        opt.textContent = info.label;
-        document.getElementById('config-select').appendChild(opt);
-        // Add log tab
-        addLogTab(id, info.label);
-      }
-      if (Object.keys(data).length > 0) {
-        activeLogBot = Object.keys(data)[0];
-        document.querySelector('.tab')?.classList.add('active');
-        startLogRefresh();
-      }
+
+    if (!botsInit) {
+      botsInit = true;
+      renderColumns(data);
+      // Start log refresh for all bots
+      refreshAllLogs();
+      setInterval(refreshAllLogs, 2000);
     } else {
-      // Just update status indicators
       for (const [id, info] of Object.entries(data)) {
         const dot = document.getElementById(`dot-${id}`);
         const stat = document.getElementById(`stat-${id}`);
-        if (dot) {
-          dot.className = 'dot ' + (info.online ? 'online' : 'offline');
-        }
+        if (dot) dot.className = 'dot ' + info.status;
         if (stat) {
-          stat.innerHTML = `Status: <span>${info.status}</span><br>Memory: <span>${info.memory_mb} MB</span><br>Restarts: <span>${info.restarts}</span>`;
+          stat.innerHTML = `Status: <span>${info.status}</span> &middot; Mem: <span>${info.memory_mb} MB</span> &middot; Up: <span>${formatUptime(info.uptime)}</span>`;
         }
       }
     }
   } catch(e) {
-    console.error('Status fetch error:', e);
+    console.error('Status error:', e);
   }
 }
 
-function renderCards(data) {
-  const container = document.getElementById('cards');
-  container.innerHTML = '';
-  for (const [id, info] of Object.entries(data)) {
-    const card = document.createElement('div');
-    card.className = 'card';
-    card.innerHTML = `
-      <div class="card-header">
-        <div class="dot ${info.online ? 'online' : 'offline'}" id="dot-${id}"></div>
-        <span class="bot-name">${info.label}</span>
-      </div>
-      <div class="card-stats" id="stat-${id}">
-        Status: <span>${info.status}</span><br>
-        Memory: <span>${info.memory_mb} MB</span><br>
-        Restarts: <span>${info.restarts}</span>
-      </div>
-      <div class="btn-group">
-        <button class="btn-start" onclick="botAction('${id}', 'start', this)">Start</button>
-        <button class="btn-stop" onclick="botAction('${id}', 'stop', this)">Stop</button>
-        <button class="btn-restart" onclick="botAction('${id}', 'restart', this)">Restart</button>
-      </div>
-    `;
-    container.appendChild(card);
+async function refreshAllLogs() {
+  for (const id of botIds) {
+    try {
+      const res = await fetch(`/api/logs/${id}`);
+      const data = await res.json();
+      const box = document.getElementById(`log-${id}`);
+      if (!box) continue;
+      const lines = (data.log || '[No output yet]').split('\n');
+
+      const wasAtBottom = (box.scrollHeight - box.scrollTop - box.clientHeight) < 30;
+
+      box.innerHTML = lines.map(line => {
+        const cls = classifyLine(line);
+        const escaped = line.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+        return cls ? `<span class="${cls}">${escaped}</span>` : escaped;
+      }).join('\n');
+
+      if (wasAtBottom) {
+        box.scrollTop = box.scrollHeight;
+      }
+    } catch(e) {}
   }
 }
 
-function addLogTab(id, label) {
-  const tabs = document.getElementById('log-tabs');
-  const tab = document.createElement('div');
-  tab.className = 'tab' + (tabs.children.length === 0 ? ' active' : '');
-  tab.id = `tab-${id}`;
-  tab.textContent = label;
-  tab.onclick = () => switchLogBot(id, tab);
-  tabs.appendChild(tab);
+async function clearLog(id) {
+  await fetch(`/api/logs/${id}/clear`, { method: 'POST' });
 }
 
-function switchLogBot(id, el) {
-  activeLogBot = id;
-  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-  el.classList.add('active');
-  refreshLog();
-}
-
-function setLogType(type, el) {
-  activeLogType = type;
-  document.querySelectorAll('.log-type-tab').forEach(t => t.classList.remove('active'));
-  el.classList.add('active');
-  refreshLog();
-}
-
-async function refreshLog() {
-  if (!activeLogBot) return;
-  try {
-    const res = await fetch(`/api/logs/${activeLogBot}?type=${activeLogType}`);
-    const data = await res.json();
-    const box = document.getElementById('log-box');
-    box.textContent = data.log || '[No output]';
-    if (document.getElementById('auto-scroll').checked) {
-      box.scrollTop = box.scrollHeight;
-    }
-  } catch(e) {}
-}
-
-function startLogRefresh() {
-  if (logRefreshTimer) clearInterval(logRefreshTimer);
-  refreshLog();
-  logRefreshTimer = setInterval(refreshLog, 3000);
-}
-
-async function botAction(name, action, btn) {
-  btn.disabled = true;
+async function botAction(name, action) {
   try {
     await fetch(`/api/bot/${name}/${action}`, { method: 'POST' });
-    setTimeout(fetchStatus, 1500);
+    setTimeout(fetchStatus, 1000);
+    setTimeout(fetchStatus, 3000);
   } catch(e) {}
-  setTimeout(() => { btn.disabled = false; }, 2000);
+}
+
+async function allAction(action) {
+  try {
+    for (const id of botIds) {
+      await fetch(`/api/bot/${id}/${action}`, { method: 'POST' });
+    }
+    setTimeout(fetchStatus, 1500);
+    setTimeout(fetchStatus, 4000);
+  } catch(e) {}
+}
+
+function toggleConfig() {
+  document.getElementById('config-panel').classList.toggle('open');
 }
 
 async function loadConfig() {
-  const name = document.getElementById('config-select').value;
-  if (!name) { document.getElementById('config-area').value = ''; return; }
+  const val = document.getElementById('config-select').value;
+  if (!val) { document.getElementById('config-area').value = ''; return; }
+  const [name, fileKey] = val.split(':');
   try {
-    const res = await fetch(`/api/config/${name}`);
+    const res = await fetch(`/api/config/${name}/${encodeURIComponent(fileKey)}`);
     const data = await res.json();
     document.getElementById('config-area').value = data.content || '';
   } catch(e) {}
 }
 
 async function saveConfig() {
-  const name = document.getElementById('config-select').value;
-  if (!name) return;
+  const val = document.getElementById('config-select').value;
+  if (!val) return;
+  const [name, fileKey] = val.split(':');
   const content = document.getElementById('config-area').value;
   try {
-    const res = await fetch(`/api/config/${name}`, {
+    const res = await fetch(`/api/config/${name}/${encodeURIComponent(fileKey)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ content })
     });
     const data = await res.json();
     const status = document.getElementById('save-status');
-    status.textContent = data.ok ? '✅ Saved!' : '❌ Error: ' + data.error;
+    status.textContent = data.ok ? 'Saved!' : 'Error: ' + data.error;
     status.style.display = 'inline';
     setTimeout(() => { status.style.display = 'none'; }, 3000);
   } catch(e) {}
 }
 
-// Initial load + auto-refresh status
+async function setStatus() {
+  const text = document.getElementById('status-text').value;
+  const presence = document.getElementById('status-presence').value;
+  try {
+    await fetch('/api/status/set', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, presence })
+    });
+  } catch(e) {}
+}
+
+async function loadCurrentStatus() {
+  try {
+    const res = await fetch('/api/status/get_presence');
+    const data = await res.json();
+    if (data.text) document.getElementById('status-text').value = data.text;
+    if (data.presence) document.getElementById('status-presence').value = data.presence;
+  } catch(e) {}
+}
+
+// Init
 fetchStatus();
+loadCurrentStatus();
 setInterval(fetchStatus, 5000);
+
+// --- Claude Chat ---
+let chatSessionId = '';
+let chatBusy = false;
+
+function toggleChat() {
+  document.getElementById('chat-panel').classList.toggle('open');
+  if (document.getElementById('chat-panel').classList.contains('open')) {
+    document.getElementById('chat-input').focus();
+  }
+}
+
+function newChat() {
+  chatSessionId = '';
+  const msgs = document.getElementById('chat-messages');
+  msgs.innerHTML = '';
+  addChatMsg('system-msg', 'New conversation started.');
+}
+
+function addChatMsg(cls, text) {
+  const msgs = document.getElementById('chat-messages');
+  const div = document.createElement('div');
+  div.className = 'chat-msg ' + cls;
+  div.textContent = text;
+  msgs.appendChild(div);
+  msgs.scrollTop = msgs.scrollHeight;
+  return div;
+}
+
+async function attachLogs() {
+  const sel = document.getElementById('attach-bot');
+  const botName = sel.value;
+  if (!botName) return;
+  try {
+    const res = await fetch(`/api/claude/logs/${botName}`);
+    const data = await res.json();
+    if (data.log) {
+      const input = document.getElementById('chat-input');
+      const label = sel.options[sel.selectedIndex].text;
+      input.value += (input.value ? '\n\n' : '') + `[${label}]\n${data.log}`;
+      input.style.height = 'auto';
+      input.style.height = Math.min(input.scrollHeight, 120) + 'px';
+    }
+  } catch(e) {}
+  sel.value = '';
+}
+
+function chatKeyDown(e) {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    sendChatMessage();
+  }
+  // Auto-resize textarea
+  const ta = e.target;
+  setTimeout(() => {
+    ta.style.height = 'auto';
+    ta.style.height = Math.min(ta.scrollHeight, 120) + 'px';
+  }, 0);
+}
+
+async function sendChatMessage() {
+  if (chatBusy) return;
+  const input = document.getElementById('chat-input');
+  const message = input.value.trim();
+  if (!message) return;
+
+  input.value = '';
+  input.style.height = 'auto';
+  addChatMsg('user', message);
+
+  chatBusy = true;
+  document.getElementById('btn-send').disabled = true;
+  document.getElementById('btn-send').style.display = 'none';
+  document.getElementById('btn-stop-claude').style.display = 'block';
+  document.getElementById('typing-indicator').textContent = 'Claude is thinking...';
+
+  const assistantDiv = addChatMsg('assistant', '');
+  let fullText = '';
+
+  try {
+    const response = await fetch('/api/claude/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message, session_id: chatSessionId })
+    });
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop();
+
+      for (const line of lines) {
+        if (!line.startsWith('data: ')) continue;
+        const jsonStr = line.slice(6).trim();
+        if (!jsonStr) continue;
+
+        try {
+          const evt = JSON.parse(jsonStr);
+
+          if (evt.type === 'session') {
+            chatSessionId = evt.session_id;
+          } else if (evt.type === 'text') {
+            fullText += evt.text;
+            assistantDiv.textContent = fullText;
+            document.getElementById('chat-messages').scrollTop = document.getElementById('chat-messages').scrollHeight;
+          } else if (evt.type === 'done') {
+            chatSessionId = evt.session_id;
+            if (evt.cost) {
+              const costDiv = document.createElement('div');
+              costDiv.className = 'cost';
+              costDiv.textContent = `$${evt.cost.toFixed(4)}`;
+              assistantDiv.appendChild(costDiv);
+            }
+          } else if (evt.type === 'error') {
+            assistantDiv.className = 'chat-msg error';
+            assistantDiv.textContent = evt.text;
+          }
+        } catch(e) {}
+      }
+    }
+
+    if (!fullText && !assistantDiv.textContent) {
+      assistantDiv.textContent = '(no response)';
+    }
+
+  } catch(e) {
+    assistantDiv.className = 'chat-msg error';
+    assistantDiv.textContent = 'Connection error: ' + e.message;
+  }
+
+  chatBusy = false;
+  document.getElementById('btn-send').disabled = false;
+  document.getElementById('btn-send').style.display = 'block';
+  document.getElementById('btn-stop-claude').style.display = 'none';
+  document.getElementById('typing-indicator').textContent = '';
+}
+
+async function stopClaude() {
+  try {
+    await fetch('/api/claude/stop', { method: 'POST' });
+  } catch(e) {}
+  document.getElementById('typing-indicator').textContent = 'Stopped.';
+}
 </script>
 </body>
 </html>
