@@ -13,38 +13,84 @@ app = Flask(__name__)
 app.secret_key = os.urandom(24)
 
 DASHBOARD_PASSWORD = "lilfarty2025"
-BASE_DIR = "/home/lang/Downloads/LangFinal"
+DASHBOARD_DIR = os.path.dirname(os.path.abspath(__file__))
+ECOSYSTEMS_FILE = os.path.join(DASHBOARD_DIR, "ecosystems.json")
 PYTHON = sys.executable  # Same Python running this script
 MAX_LOG_LINES = 500
 
-# Bot configurations
-BOT_CONFIGS = {
+# Default ecosystem for auto-bootstrap (Lang)
+DEFAULT_ECOSYSTEMS = {
     "lang": {
         "label": "Lang",
-        "script": "app.py",
-        "cwd": os.path.join(BASE_DIR, "Lang"),
-        "files": {
-            ".env": os.path.join(BASE_DIR, "Lang/.env"),
-            "character.xml": os.path.join(BASE_DIR, "Lang/character.xml"),
-        },
-    },
-    "gardener": {
-        "label": "Gardener",
-        "script": "gardener_app.py",
-        "cwd": os.path.join(BASE_DIR, "Gardener-Enhanced"),
-        "files": {
-            ".env": os.path.join(BASE_DIR, "Gardener-Enhanced/.env"),
-        },
-    },
-    "groundskeeper": {
-        "label": "Groundskeeper",
-        "script": "groundskeeper.py",
-        "cwd": os.path.join(BASE_DIR, "Groundskeeper"),
-        "files": {
-            ".env": os.path.join(BASE_DIR, "Groundskeeper/.env"),
-        },
-    },
+        "base_dir": "/home/lang/Downloads/LangFinal",
+        "bots": {
+            "main": {
+                "label": "Lang",
+                "script": "app.py",
+                "dir": "Lang",
+                "files": {
+                    ".env": ".env",
+                    "character.xml": "character.xml"
+                }
+            },
+            "gardener": {
+                "label": "Gardener",
+                "script": "gardener_app.py",
+                "dir": "Gardener-Enhanced",
+                "files": {
+                    ".env": ".env"
+                }
+            },
+            "groundskeeper": {
+                "label": "Groundskeeper",
+                "script": "groundskeeper.py",
+                "dir": "Groundskeeper",
+                "files": {
+                    ".env": ".env"
+                }
+            }
+        }
+    }
 }
+
+
+# --- Ecosystem Persistence ---
+
+def load_ecosystems():
+    """Load ecosystems from JSON file, auto-bootstrap with Lang if missing."""
+    if os.path.exists(ECOSYSTEMS_FILE):
+        try:
+            with open(ECOSYSTEMS_FILE, "r") as f:
+                return json.load(f)
+        except (json.JSONDecodeError, IOError):
+            pass
+    # First run — create with Lang ecosystem
+    save_ecosystems(DEFAULT_ECOSYSTEMS)
+    return dict(DEFAULT_ECOSYSTEMS)
+
+
+def save_ecosystems(data):
+    """Persist ecosystems to JSON."""
+    with open(ECOSYSTEMS_FILE, "w") as f:
+        json.dump(data, f, indent=2)
+
+
+def build_bot_configs(eco):
+    """Convert ecosystem definition into BotProcess-ready config dicts."""
+    configs = {}
+    base_dir = eco["base_dir"]
+    for role, bot_def in eco.get("bots", {}).items():
+        bot_cwd = os.path.join(base_dir, bot_def["dir"])
+        files = {}
+        for file_key, rel_path in bot_def.get("files", {}).items():
+            files[file_key] = os.path.join(bot_cwd, rel_path)
+        configs[role] = {
+            "label": bot_def["label"],
+            "script": bot_def["script"],
+            "cwd": bot_cwd,
+            "files": files,
+        }
+    return configs
 
 
 class BotProcess:
@@ -60,10 +106,82 @@ class BotProcess:
         self.log = collections.deque(maxlen=MAX_LOG_LINES)
         self.lock = threading.Lock()
 
+    def adopt_existing(self):
+        """Detect and adopt an already-running process for this bot."""
+        with self.lock:
+            # Skip if we already own a running process
+            if self.process and self.process.poll() is None:
+                return False
+            if self.pid:
+                try:
+                    psutil.Process(self.pid)
+                    return False  # Already tracking a valid PID
+                except psutil.NoSuchProcess:
+                    self.pid = None
+
+            script = self.config["script"]
+            expected_cwd = os.path.realpath(self.config["cwd"])
+
+            for proc in psutil.process_iter(["pid", "cmdline", "cwd", "create_time"]):
+                try:
+                    info = proc.info
+                    cmdline = info.get("cmdline") or []
+                    proc_cwd = info.get("cwd") or ""
+
+                    # Match: python running our script in our directory
+                    if len(cmdline) < 2:
+                        continue
+                    if not any(arg.endswith(script) or arg == script for arg in cmdline):
+                        continue
+                    if not any("python" in arg.lower() for arg in cmdline[:1]):
+                        continue
+                    if os.path.realpath(proc_cwd) != expected_cwd:
+                        continue
+                    if proc.pid == os.getpid():
+                        continue
+
+                    # Found it — adopt this process
+                    self.pid = proc.pid
+                    self.process = None
+                    self.status = "running"
+                    self.start_time = info.get("create_time") or time.time()
+                    self._append_log(f"[SYSTEM] Adopted existing process (pid {self.pid})")
+
+                    threading.Thread(
+                        target=self._monitor_adopted,
+                        args=(self.pid,),
+                        daemon=True,
+                    ).start()
+                    return True
+
+                except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+                    continue
+
+            return False
+
+    def _monitor_adopted(self, pid):
+        """Monitor an adopted (externally started) process until it exits."""
+        try:
+            proc = psutil.Process(pid)
+            proc.wait()
+        except psutil.NoSuchProcess:
+            pass
+        with self.lock:
+            if self.pid == pid:
+                self.status = "error"
+                self.pid = None
+                self._append_log(f"[SYSTEM] Adopted process (pid {pid}) exited")
+
     def start(self):
         with self.lock:
             if self.process and self.process.poll() is None:
                 return False, "Already running"
+            if self.pid:
+                try:
+                    psutil.Process(self.pid)
+                    return False, "Already running (adopted process)"
+                except psutil.NoSuchProcess:
+                    self.pid = None
 
             self.log.clear()
             self.status = "starting"
@@ -88,7 +206,6 @@ class BotProcess:
                 )
                 self.pid = self.process.pid
 
-                # Start reader threads
                 threading.Thread(
                     target=self._read_stream,
                     args=(self.process.stdout, "stdout"),
@@ -99,8 +216,6 @@ class BotProcess:
                     args=(self.process.stderr, "stderr"),
                     daemon=True,
                 ).start()
-
-                # Monitor thread to detect exit
                 threading.Thread(
                     target=self._monitor,
                     daemon=True,
@@ -123,7 +238,6 @@ class BotProcess:
 
             try:
                 if self.pid:
-                    # Kill entire process tree
                     try:
                         parent = psutil.Process(self.pid)
                         children = parent.children(recursive=True)
@@ -150,13 +264,24 @@ class BotProcess:
         return self.start()
 
     def get_status(self):
-        # Check if process died unexpectedly
         if self.process and self.process.poll() is not None:
             if self.status == "running" or self.status == "starting":
                 self.status = "error"
                 self._append_log(f"[SYSTEM] Bot exited with code {self.process.returncode}")
                 self.process = None
                 self.pid = None
+
+        if self.pid and not self.process:
+            try:
+                psutil.Process(self.pid)
+            except psutil.NoSuchProcess:
+                if self.status in ("running", "starting"):
+                    self.status = "error"
+                    self._append_log(f"[SYSTEM] Adopted process (pid {self.pid}) exited")
+                self.pid = None
+
+        if self.status in ("stopped", "error") and not self.pid:
+            self.adopt_existing()
 
         uptime = None
         if self.start_time and self.status in ("running", "starting"):
@@ -193,7 +318,6 @@ class BotProcess:
                 if not line:
                     continue
 
-                # Detect running state from log output
                 if self.status == "starting":
                     running_markers = [
                         "has connected to Discord",
@@ -222,10 +346,22 @@ class BotProcess:
         self.log.append(f"[{timestamp}] {line}")
 
 
-# Initialize bot managers
-bots = {}
-for name, config in BOT_CONFIGS.items():
-    bots[name] = BotProcess(name, config)
+# --- Ecosystem & Bot Initialization ---
+
+ecosystems = load_ecosystems()
+bots = {}  # bots[eco_name][role] = BotProcess
+
+
+def init_ecosystem(eco_name, eco):
+    """Create BotProcess instances for an ecosystem."""
+    configs = build_bot_configs(eco)
+    bots[eco_name] = {}
+    for role, config in configs.items():
+        bots[eco_name][role] = BotProcess(f"{eco_name}_{role}", config)
+
+
+for eco_name, eco in ecosystems.items():
+    init_ecosystem(eco_name, eco)
 
 
 # --- Auth ---
@@ -277,72 +413,245 @@ def logout():
     return redirect("/login")
 
 
-# --- Flask routes ---
+# --- Main page ---
 
 @app.route("/")
 def index():
     return render_template("index.html")
 
 
-@app.route("/api/status")
-def api_status():
+# --- Ecosystem Management ---
+
+@app.route("/api/ecosystems")
+def api_ecosystems():
+    """List all ecosystems with labels."""
     result = {}
-    for name, bot in bots.items():
-        result[name] = bot.get_status()
+    for name, eco in ecosystems.items():
+        result[name] = {"label": eco["label"], "base_dir": eco["base_dir"]}
     return jsonify(result)
 
 
-@app.route("/api/bot/<name>/<action>", methods=["POST"])
-def bot_action(name, action):
-    if name not in bots:
-        return jsonify({"error": "Unknown bot"}), 404
+@app.route("/api/ecosystems/add", methods=["POST"])
+def api_ecosystems_add():
+    """Add a new ecosystem. Auto-detects bot directories."""
+    data = request.get_json()
+    name = data.get("name", "").strip().lower().replace(" ", "_")
+    label = data.get("label", "").strip()
+    base_dir = data.get("base_dir", "").strip()
+    main_bot_dir = data.get("main_bot_dir", "").strip()
+
+    if not name or not label or not base_dir:
+        return jsonify({"ok": False, "error": "Name, label, and base directory are required"}), 400
+    if name in ecosystems:
+        return jsonify({"ok": False, "error": f"Ecosystem '{name}' already exists"}), 400
+    if not os.path.isdir(base_dir):
+        return jsonify({"ok": False, "error": f"Directory not found: {base_dir}"}), 400
+
+    eco_def = {"label": label, "base_dir": base_dir, "bots": {}}
+
+    # Main bot
+    if main_bot_dir:
+        bot_path = os.path.join(base_dir, main_bot_dir)
+        if os.path.isdir(bot_path):
+            files = {".env": ".env"}
+            if os.path.exists(os.path.join(bot_path, "character.xml")):
+                files["character.xml"] = "character.xml"
+            eco_def["bots"]["main"] = {
+                "label": label,
+                "script": "app.py",
+                "dir": main_bot_dir,
+                "files": files,
+            }
+
+    # Gardener
+    for dirname in ["Gardener-Enhanced", "Gardener", "gardener", "gardener-enhanced"]:
+        gpath = os.path.join(base_dir, dirname)
+        if os.path.isdir(gpath):
+            script = "gardener_app.py" if os.path.exists(os.path.join(gpath, "gardener_app.py")) else "app.py"
+            eco_def["bots"]["gardener"] = {
+                "label": "Gardener",
+                "script": script,
+                "dir": dirname,
+                "files": {".env": ".env"},
+            }
+            break
+
+    # Groundskeeper
+    for dirname in ["Groundskeeper", "groundskeeper"]:
+        gspath = os.path.join(base_dir, dirname)
+        if os.path.isdir(gspath):
+            script = "groundskeeper.py" if os.path.exists(os.path.join(gspath, "groundskeeper.py")) else "app.py"
+            eco_def["bots"]["groundskeeper"] = {
+                "label": "Groundskeeper",
+                "script": script,
+                "dir": dirname,
+                "files": {".env": ".env"},
+            }
+            break
+
+    if not eco_def["bots"]:
+        return jsonify({"ok": False, "error": "No bot directories found in " + base_dir}), 400
+
+    ecosystems[name] = eco_def
+    save_ecosystems(ecosystems)
+    init_ecosystem(name, eco_def)
+
+    return jsonify({"ok": True, "ecosystem": eco_def})
+
+
+@app.route("/api/ecosystems/remove", methods=["POST"])
+def api_ecosystems_remove():
+    """Remove an ecosystem. Stops bots but does NOT delete files."""
+    data = request.get_json()
+    name = data.get("name", "").strip()
+
+    if not name or name not in ecosystems:
+        return jsonify({"ok": False, "error": "Unknown ecosystem"}), 404
+
+    # Stop all bots in this ecosystem
+    if name in bots:
+        for role, bot in bots[name].items():
+            bot.stop()
+        del bots[name]
+
+    del ecosystems[name]
+    save_ecosystems(ecosystems)
+
+    return jsonify({"ok": True})
+
+
+@app.route("/api/ecosystems/validate", methods=["POST"])
+def api_ecosystems_validate():
+    """Check what bot directories exist at a given base path."""
+    data = request.get_json()
+    base_dir = data.get("base_dir", "").strip()
+    main_bot_dir = data.get("main_bot_dir", "").strip()
+
+    result = {"base_exists": os.path.isdir(base_dir), "bots_found": {}}
+
+    if result["base_exists"]:
+        # Main bot
+        if main_bot_dir:
+            mp = os.path.join(base_dir, main_bot_dir)
+            result["bots_found"]["main"] = os.path.isdir(mp) and os.path.exists(os.path.join(mp, "app.py"))
+
+        # Gardener
+        for dirname in ["Gardener-Enhanced", "Gardener", "gardener", "gardener-enhanced"]:
+            gp = os.path.join(base_dir, dirname)
+            if os.path.isdir(gp):
+                result["bots_found"]["gardener"] = True
+                result["gardener_dir"] = dirname
+                break
+        else:
+            result["bots_found"]["gardener"] = False
+
+        # Groundskeeper
+        for dirname in ["Groundskeeper", "groundskeeper"]:
+            gsp = os.path.join(base_dir, dirname)
+            if os.path.isdir(gsp):
+                result["bots_found"]["groundskeeper"] = True
+                result["groundskeeper_dir"] = dirname
+                break
+        else:
+            result["bots_found"]["groundskeeper"] = False
+
+    return jsonify(result)
+
+
+# --- Bot Status & Actions (ecosystem-aware) ---
+
+@app.route("/api/status")
+def api_status():
+    """Return bot statuses. Pass ?ecosystem=name to filter."""
+    eco_name = request.args.get("ecosystem", "")
+    if eco_name:
+        if eco_name not in bots:
+            return jsonify({"error": "Unknown ecosystem"}), 404
+        result = {}
+        for role, bot in bots[eco_name].items():
+            result[role] = bot.get_status()
+        return jsonify(result)
+    # No filter — return nested dict of all ecosystems
+    result = {}
+    for en, eco_bots in bots.items():
+        result[en] = {}
+        for role, bot in eco_bots.items():
+            result[en][role] = bot.get_status()
+    return jsonify(result)
+
+
+@app.route("/api/bot/<ecosystem>/<role>/<action>", methods=["POST"])
+def bot_action(ecosystem, role, action):
+    if ecosystem not in bots:
+        return jsonify({"error": "Unknown ecosystem"}), 404
+
+    # Bulk actions: /api/bot/<ecosystem>/_all/start  or  stop
+    if role == "_all":
+        if action == "start":
+            for b in bots[ecosystem].values():
+                b.start()
+            return jsonify({"ok": True, "msg": "All started"})
+        elif action == "stop":
+            for b in bots[ecosystem].values():
+                b.stop()
+            return jsonify({"ok": True, "msg": "All stopped"})
+        return jsonify({"error": "Unknown bulk action"}), 400
+
+    if role not in bots[ecosystem]:
+        return jsonify({"error": "Unknown bot role"}), 404
+
+    bot = bots[ecosystem][role]
     if action == "start":
-        ok, msg = bots[name].start()
+        ok, msg = bot.start()
     elif action == "stop":
-        ok, msg = bots[name].stop()
+        ok, msg = bot.stop()
     elif action == "restart":
-        ok, msg = bots[name].restart()
-    elif action == "start-all":
-        for b in bots.values():
-            b.start()
-        return jsonify({"ok": True, "msg": "All started"})
-    elif action == "stop-all":
-        for b in bots.values():
-            b.stop()
-        return jsonify({"ok": True, "msg": "All stopped"})
+        ok, msg = bot.restart()
     else:
         return jsonify({"error": "Unknown action"}), 400
     return jsonify({"ok": ok, "msg": msg})
 
 
-@app.route("/api/logs/<name>")
-def api_logs(name):
-    if name not in bots:
+@app.route("/api/logs/<ecosystem>/<role>")
+def api_logs(ecosystem, role):
+    if ecosystem not in bots or role not in bots[ecosystem]:
         return jsonify({"error": "Unknown bot"}), 404
-    lines = bots[name].get_log()
+    lines = bots[ecosystem][role].get_log()
     return jsonify({"log": "\n".join(lines) if lines else "[No output yet]"})
 
 
-@app.route("/api/logs/<name>/clear", methods=["POST"])
-def api_clear_logs(name):
-    if name not in bots:
+@app.route("/api/logs/<ecosystem>/<role>/clear", methods=["POST"])
+def api_clear_logs(ecosystem, role):
+    if ecosystem not in bots or role not in bots[ecosystem]:
         return jsonify({"error": "Unknown bot"}), 404
-    bots[name].clear_log()
+    bots[ecosystem][role].clear_log()
     return jsonify({"ok": True})
 
 
+# --- Discord Status (ecosystem-aware) ---
 
 @app.route("/api/status/set", methods=["POST"])
 def api_set_status():
-    """Write a status file that Lang watches to update Discord presence."""
-    import json as _json
+    """Write a status file that the main bot watches to update Discord presence."""
     data = request.get_json()
     text = data.get("text", "")
-    presence = data.get("presence", "dnd")  # online, idle, dnd
-    status_path = os.path.join(BASE_DIR, "Lang", ".status")
+    presence = data.get("presence", "dnd")
+    eco_name = data.get("ecosystem", "lang")
+
+    if eco_name not in ecosystems:
+        return jsonify({"ok": False, "error": "Unknown ecosystem"}), 404
+
+    eco = ecosystems[eco_name]
+    main_bot = eco["bots"].get("main", {})
+    if main_bot:
+        status_path = os.path.join(eco["base_dir"], main_bot["dir"], ".status")
+    else:
+        first_bot = next(iter(eco["bots"].values()), {})
+        status_path = os.path.join(eco["base_dir"], first_bot.get("dir", ""), ".status")
+
     try:
         with open(status_path, "w") as f:
-            _json.dump({"text": text, "presence": presence}, f)
+            json.dump({"text": text, "presence": presence}, f)
         return jsonify({"ok": True})
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)})
@@ -350,52 +659,78 @@ def api_set_status():
 
 @app.route("/api/status/get_presence")
 def api_get_status():
-    """Read the current status file."""
-    import json as _json
-    status_path = os.path.join(BASE_DIR, "Lang", ".status")
+    """Read the current status file for an ecosystem's main bot."""
+    eco_name = request.args.get("ecosystem", "lang")
+
+    if eco_name not in ecosystems:
+        return jsonify({"text": "", "presence": "dnd"})
+
+    eco = ecosystems[eco_name]
+    main_bot = eco["bots"].get("main", {})
+    if main_bot:
+        status_path = os.path.join(eco["base_dir"], main_bot["dir"], ".status")
+    else:
+        first_bot = next(iter(eco["bots"].values()), {})
+        status_path = os.path.join(eco["base_dir"], first_bot.get("dir", ""), ".status")
+
     if os.path.exists(status_path):
-        with open(status_path, "r") as f:
-            return jsonify(_json.load(f))
+        try:
+            with open(status_path, "r") as f:
+                return jsonify(json.load(f))
+        except Exception:
+            pass
     return jsonify({"text": "", "presence": "dnd"})
 
 
-@app.route("/api/config/<name>/<file_key>")
-def api_config_get(name, file_key):
-    if name not in bots:
+# --- Config Editor (ecosystem-aware) ---
+
+@app.route("/api/config/<ecosystem>/<role>/<file_key>")
+def api_config_get(ecosystem, role, file_key):
+    if ecosystem not in bots or role not in bots[ecosystem]:
         return jsonify({"error": "Unknown bot"}), 404
-    files = BOT_CONFIGS[name].get("files", {})
-    if file_key not in files:
+
+    eco = ecosystems[ecosystem]
+    bot_def = eco["bots"].get(role, {})
+    bot_cwd = os.path.join(eco["base_dir"], bot_def.get("dir", ""))
+    files_map = {fk: os.path.join(bot_cwd, rp) for fk, rp in bot_def.get("files", {}).items()}
+
+    if file_key not in files_map:
         return jsonify({"error": "Unknown file"}), 404
-    file_path = files[file_key]
+
+    file_path = files_map[file_key]
     if not os.path.exists(file_path):
         return jsonify({"content": ""})
     with open(file_path, "r") as f:
-        raw = f.read()
-    return jsonify({"content": raw})
+        return jsonify({"content": f.read()})
 
 
-@app.route("/api/config/<name>/<file_key>", methods=["POST"])
-def api_config_save(name, file_key):
-    if name not in bots:
+@app.route("/api/config/<ecosystem>/<role>/<file_key>", methods=["POST"])
+def api_config_save(ecosystem, role, file_key):
+    if ecosystem not in bots or role not in bots[ecosystem]:
         return jsonify({"error": "Unknown bot"}), 404
-    files = BOT_CONFIGS[name].get("files", {})
-    if file_key not in files:
+
+    eco = ecosystems[ecosystem]
+    bot_def = eco["bots"].get(role, {})
+    bot_cwd = os.path.join(eco["base_dir"], bot_def.get("dir", ""))
+    files_map = {fk: os.path.join(bot_cwd, rp) for fk, rp in bot_def.get("files", {}).items()}
+
+    if file_key not in files_map:
         return jsonify({"error": "Unknown file"}), 404
+
     data = request.get_json()
     content = data.get("content", "")
-    file_path = files[file_key]
     try:
-        with open(file_path, "w") as f:
+        with open(files_map[file_key], "w") as f:
             f.write(content)
         return jsonify({"ok": True})
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)})
 
 
-# --- Claude Code Chat ---
+# --- Claude Code Chat (global, CWD follows ecosystem) ---
 
 CLAUDE_BIN = "/home/lang/.nvm/versions/node/v20.19.3/bin/claude"
-claude_chat_proc = None  # Track active Claude process for cancellation
+claude_chat_proc = None
 
 
 @app.route("/api/claude/chat", methods=["POST"])
@@ -405,9 +740,13 @@ def api_claude_chat():
     data = request.get_json()
     message = data.get("message", "").strip()
     session_id = data.get("session_id", "")
+    eco_name = data.get("ecosystem", "lang")
 
     if not message:
         return jsonify({"error": "No message"}), 400
+
+    # Use ecosystem's base_dir as working directory
+    cwd = ecosystems[eco_name]["base_dir"] if eco_name in ecosystems else "/home/lang/Downloads/LangFinal"
 
     def generate():
         global claude_chat_proc
@@ -426,7 +765,7 @@ def api_claude_chat():
             cmd.extend(["--resume", session_id])
 
         env = os.environ.copy()
-        env.pop("CLAUDECODE", None)  # Prevent nested session error
+        env.pop("CLAUDECODE", None)
         env["PYTHONUNBUFFERED"] = "1"
 
         try:
@@ -435,7 +774,7 @@ def api_claude_chat():
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 stdin=subprocess.DEVNULL,
-                cwd=BASE_DIR,
+                cwd=cwd,
                 env=env,
             )
 
@@ -448,11 +787,9 @@ def api_claude_chat():
                     msg_type = obj.get("type", "")
 
                     if msg_type == "system":
-                        # Send session_id to frontend
                         yield f"data: {json.dumps({'type': 'session', 'session_id': obj.get('session_id', '')})}\n\n"
 
                     elif msg_type == "assistant":
-                        # Extract text content from the message
                         content_blocks = obj.get("message", {}).get("content", [])
                         for block in content_blocks:
                             if block.get("type") == "text" and block.get("text"):
@@ -490,16 +827,17 @@ def api_claude_stop():
     return jsonify({"ok": False, "msg": "No active process"})
 
 
-@app.route("/api/claude/logs/<name>")
-def api_claude_bot_logs(name):
+@app.route("/api/claude/logs/<ecosystem>/<role>")
+def api_claude_bot_logs(ecosystem, role):
     """Return recent logs for attaching to Claude chat messages."""
-    if name not in bots:
+    if ecosystem not in bots or role not in bots[ecosystem]:
         return jsonify({"error": "Unknown bot"}), 404
-    lines = bots[name].get_log()
-    # Return last 50 lines for context
+    lines = bots[ecosystem][role].get_log()
     recent = lines[-50:] if len(lines) > 50 else lines
     return jsonify({"log": "\n".join(recent)})
 
+
+# --- Shutdown ---
 
 def cleanup(signum=None, frame=None):
     """Kill all bots on shutdown."""
@@ -507,8 +845,9 @@ def cleanup(signum=None, frame=None):
     print("\nShutting down all bots...")
     if claude_chat_proc and claude_chat_proc.poll() is None:
         claude_chat_proc.kill()
-    for name, bot in bots.items():
-        bot.stop()
+    for eco_name, eco_bots in bots.items():
+        for role, bot in eco_bots.items():
+            bot.stop()
     sys.exit(0)
 
 
@@ -517,11 +856,21 @@ signal.signal(signal.SIGTERM, cleanup)
 
 
 if __name__ == "__main__":
-    # Auto-start all bots on launch
-    print("Starting all bots...")
-    for name, bot in bots.items():
-        ok, msg = bot.start()
-        print(f"  {bot.config['label']}: {msg}")
+    # Try to adopt already-running bot processes first
+    print("Checking for existing bot processes...")
+    for eco_name, eco_bots in bots.items():
+        for role, bot in eco_bots.items():
+            if bot.adopt_existing():
+                print(f"  [{ecosystems[eco_name]['label']}] {bot.config['label']}: Adopted (pid {bot.pid})")
+
+    # Auto-start any bots that weren't adopted
+    print("Starting remaining bots...")
+    for eco_name, eco_bots in bots.items():
+        for role, bot in eco_bots.items():
+            if bot.status == "running":
+                continue
+            ok, msg = bot.start()
+            print(f"  [{ecosystems[eco_name]['label']}] {bot.config['label']}: {msg}")
 
     print(f"\nDashboard running at http://0.0.0.0:8080")
     print(f"Access from Windows: http://192.168.1.165:8080\n")

@@ -2,3 +2,5 @@ __pycache__/
 *.pyc
 logs/
 *.log
+ecosystems.json
+*.bak

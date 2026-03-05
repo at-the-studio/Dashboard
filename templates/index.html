@@ -3,15 +3,35 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Bot Launcher</title>
+<title>Bot Dashboard</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { background: #1a1a2e; color: #e0e0e0; font-family: 'Segoe UI', sans-serif; padding: 16px; height: 100vh; display: flex; flex-direction: column; }
 
   /* Top bar */
-  .topbar { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; flex-shrink: 0; }
-  .topbar h1 { color: #c084fc; font-size: 1.4rem; letter-spacing: 1px; }
+  .topbar { display: flex; align-items: center; gap: 12px; margin-bottom: 0; flex-shrink: 0; }
+  .topbar h1 { color: #c084fc; font-size: 1.4rem; letter-spacing: 1px; white-space: nowrap; }
   .topbar-btns { margin-left: auto; display: flex; gap: 8px; }
+
+  /* Status controls */
+  .status-bar { display: flex; align-items: center; gap: 8px; margin-left: 16px; }
+  .status-input { background: #0f172a; color: #e2e8f0; border: 1px solid #2d2d5e; border-radius: 5px; padding: 5px 10px; font-size: 0.78rem; width: 220px; }
+  .status-input:focus { outline: none; border-color: #6d28d9; }
+  .status-select { background: #0f172a; color: #e2e8f0; border: 1px solid #2d2d5e; border-radius: 5px; padding: 5px 8px; font-size: 0.78rem; }
+  .btn-status { background: #6d28d9; color: white; padding: 5px 12px; font-size: 0.78rem; }
+
+  /* Tab bar */
+  .tab-bar { display: flex; align-items: center; gap: 4px; margin: 10px 0 12px; flex-shrink: 0; }
+  .eco-tab { display: flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 8px 8px 0 0;
+             background: #0f172a; border: 1px solid #2d2d5e; border-bottom: none; cursor: pointer;
+             font-size: 0.85rem; color: #94a3b8; transition: all 0.2s; user-select: none; }
+  .eco-tab:hover { background: #1e293b; color: #e2e8f0; }
+  .eco-tab.active { background: #16213e; color: #c084fc; font-weight: 600; border-color: #6d28d9; }
+  .tab-close { font-size: 0.7rem; color: #64748b; cursor: pointer; padding: 0 2px; border-radius: 3px; line-height: 1; }
+  .tab-close:hover { color: #f87171; background: rgba(248,113,113,0.15); }
+  .tab-add { background: transparent; border: 1px dashed #2d2d5e; border-radius: 8px 8px 0 0; border-bottom: none;
+             color: #64748b; font-size: 1rem; padding: 5px 14px; cursor: pointer; transition: all 0.2s; }
+  .tab-add:hover { border-color: #6d28d9; color: #c084fc; background: #0f172a; }
 
   /* Three-column layout */
   .columns { display: flex; gap: 12px; flex: 1; min-height: 0; }
@@ -61,13 +81,6 @@
   .save-btn { background: #6d28d9; color: white; padding: 6px 16px; border-radius: 6px; margin-top: 8px; font-size: 0.82rem; }
   .save-status { font-size: 0.78rem; color: #4ade80; margin-left: 10px; display: none; }
 
-  /* Status controls */
-  .status-bar { display: flex; align-items: center; gap: 8px; margin-left: 16px; }
-  .status-input { background: #0f172a; color: #e2e8f0; border: 1px solid #2d2d5e; border-radius: 5px; padding: 5px 10px; font-size: 0.78rem; width: 220px; }
-  .status-input:focus { outline: none; border-color: #6d28d9; }
-  .status-select { background: #0f172a; color: #e2e8f0; border: 1px solid #2d2d5e; border-radius: 5px; padding: 5px 8px; font-size: 0.78rem; }
-  .btn-status { background: #6d28d9; color: white; padding: 5px 12px; font-size: 0.78rem; }
-
   /* Claude Chat Panel */
   .btn-chat { background: #6d28d9; color: white; padding: 6px 14px; font-size: 0.82rem; border-radius: 5px; }
   .chat-panel { display: none; position: fixed; right: 0; top: 0; width: 420px; height: 100vh; background: #16213e; border-left: 2px solid #6d28d9; z-index: 100; flex-direction: column; box-shadow: -4px 0 20px rgba(0,0,0,0.5); }
@@ -98,14 +111,38 @@
   .btn-send:disabled { opacity: 0.4; cursor: not-allowed; }
   .btn-stop-claude { background: #f87171; color: #2d0808; padding: 8px 16px; font-size: 0.82rem; border-radius: 6px; align-self: flex-end; display: none; }
   .typing-indicator { color: #64748b; font-size: 0.72rem; font-style: italic; padding: 0 4px; }
+
+  /* Add Ecosystem Modal */
+  .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 200; align-items: center; justify-content: center; }
+  .modal-overlay.open { display: flex; }
+  .modal { background: #16213e; border: 1px solid #6d28d9; border-radius: 12px; padding: 24px; width: 420px; max-width: 90vw; }
+  .modal h3 { color: #c084fc; margin-bottom: 16px; font-size: 1.1rem; }
+  .modal label { display: block; color: #94a3b8; font-size: 0.78rem; margin-bottom: 4px; margin-top: 12px; }
+  .modal label:first-of-type { margin-top: 0; }
+  .modal input { width: 100%; background: #0d0d1a; color: #e2e8f0; border: 1px solid #2d2d5e; border-radius: 6px;
+                 padding: 8px 12px; font-size: 0.85rem; }
+  .modal input:focus { outline: none; border-color: #6d28d9; }
+  .modal-validation { margin-top: 14px; font-size: 0.8rem; line-height: 1.8; }
+  .modal-validation .found { color: #4ade80; }
+  .modal-validation .missing { color: #64748b; }
+  .modal-actions { display: flex; gap: 8px; margin-top: 18px; justify-content: flex-end; }
+  .modal-actions button { padding: 8px 20px; font-size: 0.85rem; border-radius: 6px; }
+  .btn-modal-add { background: #4ade80; color: #0f2009; }
+  .btn-modal-add:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn-modal-cancel { background: #334155; color: #94a3b8; }
+  .btn-modal-validate { background: #6d28d9; color: white; }
+  .modal-error { color: #f87171; font-size: 0.8rem; margin-top: 8px; }
+
+  /* Empty state */
+  .empty-state { flex: 1; display: flex; align-items: center; justify-content: center; color: #64748b; font-size: 1rem; }
 </style>
 </head>
 <body>
 
 <div class="topbar">
-  <h1>Bot Launcher</h1>
+  <h1 id="dash-title">Bot Dashboard</h1>
   <div class="status-bar">
-    <input class="status-input" id="status-text" placeholder="Lang's status..." />
+    <input class="status-input" id="status-text" placeholder="Bot status..." />
     <select class="status-select" id="status-presence">
       <option value="dnd">DND</option>
       <option value="online">Online</option>
@@ -120,6 +157,9 @@
   </div>
 </div>
 
+<!-- Tab bar -->
+<div class="tab-bar" id="tab-bar"></div>
+
 <!-- Claude Chat Panel -->
 <div class="chat-panel" id="chat-panel">
   <div class="chat-header">
@@ -132,9 +172,6 @@
     <div class="chat-attach-row">
       <select id="attach-bot">
         <option value="">Attach logs from...</option>
-        <option value="lang">Lang logs</option>
-        <option value="gardener">Gardener logs</option>
-        <option value="groundskeeper">Groundskeeper logs</option>
       </select>
       <button class="btn-attach" onclick="attachLogs()">Attach</button>
       <span class="typing-indicator" id="typing-indicator"></span>
@@ -147,9 +184,9 @@
   </div>
 </div>
 
-<!-- Three columns -->
+<!-- Bot columns -->
 <div class="columns" id="columns">
-  <div class="column"><div class="col-header"><div class="col-title"><div class="dot starting"></div><span class="bot-name">Loading...</span></div></div><div class="log-wrap"><div class="log-box"></div></div></div>
+  <div class="empty-state">Loading...</div>
 </div>
 
 <!-- Config editor (collapsed by default) -->
@@ -157,7 +194,7 @@
   <button class="config-toggle" onclick="toggleConfig()">Config Editor</button>
   <div class="config-panel" id="config-panel">
     <select class="config-select" id="config-select" onchange="loadConfig()">
-      <option value="">-- Select bot --</option>
+      <option value="">-- Select bot file --</option>
     </select>
     <button class="save-btn" onclick="saveConfig()">Save</button>
     <span class="save-status" id="save-status">Saved!</span>
@@ -165,9 +202,36 @@
   </div>
 </div>
 
+<!-- Add Ecosystem Modal -->
+<div class="modal-overlay" id="add-eco-modal">
+  <div class="modal">
+    <h3>Add Ecosystem</h3>
+    <label>Ecosystem Name (lowercase, no spaces)</label>
+    <input id="eco-name" placeholder="e.g. salina" oninput="autoFillLabel()" />
+    <label>Display Label</label>
+    <input id="eco-label" placeholder="e.g. Salina" />
+    <label>Base Directory</label>
+    <input id="eco-basedir" placeholder="/home/lang/Downloads/SalinaFinal" />
+    <label>Main Bot Subdirectory</label>
+    <input id="eco-maindir" placeholder="e.g. Salina" />
+    <button class="btn-modal-validate" onclick="validateEcosystem()" style="margin-top:12px">Validate Directories</button>
+    <div class="modal-validation" id="eco-validation"></div>
+    <div class="modal-error" id="eco-error"></div>
+    <div class="modal-actions">
+      <button class="btn-modal-cancel" onclick="closeAddModal()">Cancel</button>
+      <button class="btn-modal-add" id="btn-add-eco" onclick="submitAddEcosystem()" disabled>Add Ecosystem</button>
+    </div>
+  </div>
+</div>
+
 <script>
-let botIds = [];
-let botsInit = false;
+// --- State ---
+let activeEcosystem = localStorage.getItem('activeEcosystem') || '';
+let ecosystemData = {};   // { name: { label, base_dir } }
+let botRoles = [];        // role names for active ecosystem
+let columnsBuilt = false;
+
+// --- Helpers ---
 
 function formatUptime(seconds) {
   if (!seconds) return '--';
@@ -191,66 +255,131 @@ function classifyLine(line) {
   return '';
 }
 
+// --- Ecosystem Tabs ---
+
+async function loadEcosystems() {
+  try {
+    const res = await fetch('/api/ecosystems');
+    ecosystemData = await res.json();
+    const names = Object.keys(ecosystemData);
+    // If stored ecosystem doesn't exist, use first one
+    if (!activeEcosystem || !ecosystemData[activeEcosystem]) {
+      activeEcosystem = names[0] || '';
+      localStorage.setItem('activeEcosystem', activeEcosystem);
+    }
+    renderTabs();
+    updateTitle();
+    rebuildAttachDropdown();
+    rebuildConfigDropdown();
+    loadCurrentStatus();
+  } catch(e) {
+    console.error('Failed to load ecosystems:', e);
+  }
+}
+
+function renderTabs() {
+  const bar = document.getElementById('tab-bar');
+  bar.innerHTML = '';
+  for (const [name, eco] of Object.entries(ecosystemData)) {
+    const tab = document.createElement('div');
+    tab.className = 'eco-tab' + (name === activeEcosystem ? ' active' : '');
+    tab.onclick = () => switchEcosystem(name);
+    tab.innerHTML = `<span>${eco.label}</span><span class="tab-close" onclick="event.stopPropagation(); removeEcosystem('${name}')">&times;</span>`;
+    bar.appendChild(tab);
+  }
+  const addBtn = document.createElement('button');
+  addBtn.className = 'tab-add';
+  addBtn.textContent = '+';
+  addBtn.title = 'Add ecosystem';
+  addBtn.onclick = openAddModal;
+  bar.appendChild(addBtn);
+}
+
+function switchEcosystem(name) {
+  if (name === activeEcosystem) return;
+  activeEcosystem = name;
+  localStorage.setItem('activeEcosystem', name);
+  columnsBuilt = false;
+  botRoles = [];
+  renderTabs();
+  updateTitle();
+  rebuildAttachDropdown();
+  rebuildConfigDropdown();
+  loadCurrentStatus();
+  fetchStatus();
+}
+
+function updateTitle() {
+  const eco = ecosystemData[activeEcosystem];
+  const label = eco ? eco.label : 'Bot';
+  document.getElementById('dash-title').textContent = label + ' Dashboard';
+  document.getElementById('status-text').placeholder = label + "'s status...";
+  document.title = label + ' Dashboard';
+}
+
+// --- Columns ---
+
 function renderColumns(data) {
   const container = document.getElementById('columns');
   container.innerHTML = '';
-  const sel = document.getElementById('config-select');
+  botRoles = [];
 
-  for (const [id, info] of Object.entries(data)) {
-    botIds.push(id);
+  for (const [role, info] of Object.entries(data)) {
+    botRoles.push(role);
 
-    // Config select options (one per editable file)
-    const files = info.files || ['.env'];
-    for (const fname of files) {
-      const opt = document.createElement('option');
-      opt.value = `${id}:${fname}`;
-      opt.textContent = `${info.label} — ${fname}`;
-      sel.appendChild(opt);
-    }
-
-    // Column
     const col = document.createElement('div');
     col.className = 'column';
-    col.id = `col-${id}`;
+    col.id = `col-${role}`;
     col.innerHTML = `
       <div class="col-header">
         <div class="col-title">
-          <div class="dot ${info.status}" id="dot-${id}"></div>
+          <div class="dot ${info.status}" id="dot-${role}"></div>
           <span class="bot-name">${info.label}</span>
         </div>
-        <div class="col-stats" id="stat-${id}">
+        <div class="col-stats" id="stat-${role}">
           Status: <span>${info.status}</span> &middot; Mem: <span>${info.memory_mb} MB</span> &middot; Up: <span>${formatUptime(info.uptime)}</span>
         </div>
         <div class="btn-group">
-          <button class="btn-start" onclick="botAction('${id}', 'start')">Start</button>
-          <button class="btn-stop" onclick="botAction('${id}', 'stop')">Stop</button>
-          <button class="btn-restart" onclick="botAction('${id}', 'restart')">Restart</button>
-          <button class="btn-clear" onclick="clearLog('${id}')">Clear</button>
+          <button class="btn-start" onclick="botAction('${role}', 'start')">Start</button>
+          <button class="btn-stop" onclick="botAction('${role}', 'stop')">Stop</button>
+          <button class="btn-restart" onclick="botAction('${role}', 'restart')">Restart</button>
+          <button class="btn-clear" onclick="clearLog('${role}')">Clear</button>
         </div>
       </div>
       <div class="log-wrap">
-        <div class="log-box" id="log-${id}">[Starting...]</div>
+        <div class="log-box" id="log-${role}">[Starting...]</div>
       </div>
     `;
     container.appendChild(col);
   }
+
+  if (Object.keys(data).length === 0) {
+    container.innerHTML = '<div class="empty-state">No bots configured for this ecosystem.</div>';
+  }
+
+  // Rebuild dropdowns now that we know the roles
+  rebuildAttachDropdown();
+  rebuildConfigDropdown();
 }
 
+// --- Status Polling ---
+
 async function fetchStatus() {
+  if (!activeEcosystem) return;
   try {
-    const res = await fetch('/api/status');
+    const res = await fetch(`/api/status?ecosystem=${activeEcosystem}`);
     const data = await res.json();
 
-    if (!botsInit) {
-      botsInit = true;
+    if (data.error) return;
+
+    if (!columnsBuilt) {
+      columnsBuilt = true;
       renderColumns(data);
-      // Start log refresh for all bots
       refreshAllLogs();
-      setInterval(refreshAllLogs, 2000);
     } else {
-      for (const [id, info] of Object.entries(data)) {
-        const dot = document.getElementById(`dot-${id}`);
-        const stat = document.getElementById(`stat-${id}`);
+      for (const [role, info] of Object.entries(data)) {
+        const dot = document.getElementById(`dot-${role}`);
+        const stat = document.getElementById(`stat-${role}`);
         if (dot) dot.className = 'dot ' + info.status;
         if (stat) {
           stat.innerHTML = `Status: <span>${info.status}</span> &middot; Mem: <span>${info.memory_mb} MB</span> &middot; Up: <span>${formatUptime(info.uptime)}</span>`;
@@ -262,37 +391,36 @@ async function fetchStatus() {
   }
 }
 
+// --- Logs ---
+
 async function refreshAllLogs() {
-  for (const id of botIds) {
+  for (const role of botRoles) {
     try {
-      const res = await fetch(`/api/logs/${id}`);
+      const res = await fetch(`/api/logs/${activeEcosystem}/${role}`);
       const data = await res.json();
-      const box = document.getElementById(`log-${id}`);
+      const box = document.getElementById(`log-${role}`);
       if (!box) continue;
       const lines = (data.log || '[No output yet]').split('\n');
-
       const wasAtBottom = (box.scrollHeight - box.scrollTop - box.clientHeight) < 30;
-
       box.innerHTML = lines.map(line => {
         const cls = classifyLine(line);
         const escaped = line.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
         return cls ? `<span class="${cls}">${escaped}</span>` : escaped;
       }).join('\n');
-
-      if (wasAtBottom) {
-        box.scrollTop = box.scrollHeight;
-      }
+      if (wasAtBottom) box.scrollTop = box.scrollHeight;
     } catch(e) {}
   }
 }
 
-async function clearLog(id) {
-  await fetch(`/api/logs/${id}/clear`, { method: 'POST' });
+async function clearLog(role) {
+  await fetch(`/api/logs/${activeEcosystem}/${role}/clear`, { method: 'POST' });
 }
 
-async function botAction(name, action) {
+// --- Bot Actions ---
+
+async function botAction(role, action) {
   try {
-    await fetch(`/api/bot/${name}/${action}`, { method: 'POST' });
+    await fetch(`/api/bot/${activeEcosystem}/${role}/${action}`, { method: 'POST' });
     setTimeout(fetchStatus, 1000);
     setTimeout(fetchStatus, 3000);
   } catch(e) {}
@@ -300,24 +428,58 @@ async function botAction(name, action) {
 
 async function allAction(action) {
   try {
-    for (const id of botIds) {
-      await fetch(`/api/bot/${id}/${action}`, { method: 'POST' });
-    }
+    await fetch(`/api/bot/${activeEcosystem}/_all/${action}`, { method: 'POST' });
     setTimeout(fetchStatus, 1500);
     setTimeout(fetchStatus, 4000);
   } catch(e) {}
 }
 
+// --- Config Editor ---
+
 function toggleConfig() {
   document.getElementById('config-panel').classList.toggle('open');
+}
+
+function rebuildConfigDropdown() {
+  const sel = document.getElementById('config-select');
+  // Keep the first default option
+  sel.innerHTML = '<option value="">-- Select bot file --</option>';
+  // We'll populate from the last status data
+  for (const role of botRoles) {
+    const dot = document.getElementById(`dot-${role}`);
+    const nameEl = document.querySelector(`#col-${role} .bot-name`);
+    const label = nameEl ? nameEl.textContent : role;
+    // Get files from the status info - we stored them when columns were built
+    const logBox = document.getElementById(`log-${role}`);
+    if (logBox && logBox.dataset.files) {
+      const files = JSON.parse(logBox.dataset.files);
+      for (const fname of files) {
+        const opt = document.createElement('option');
+        opt.value = `${role}:${fname}`;
+        opt.textContent = `${label} — ${fname}`;
+        sel.appendChild(opt);
+      }
+    }
+  }
+}
+
+// Called after renderColumns to store file info
+function storeFileInfo(data) {
+  for (const [role, info] of Object.entries(data)) {
+    const logBox = document.getElementById(`log-${role}`);
+    if (logBox) {
+      logBox.dataset.files = JSON.stringify(info.files || ['.env']);
+    }
+  }
+  rebuildConfigDropdown();
 }
 
 async function loadConfig() {
   const val = document.getElementById('config-select').value;
   if (!val) { document.getElementById('config-area').value = ''; return; }
-  const [name, fileKey] = val.split(':');
+  const [role, fileKey] = val.split(':');
   try {
-    const res = await fetch(`/api/config/${name}/${encodeURIComponent(fileKey)}`);
+    const res = await fetch(`/api/config/${activeEcosystem}/${role}/${encodeURIComponent(fileKey)}`);
     const data = await res.json();
     document.getElementById('config-area').value = data.content || '';
   } catch(e) {}
@@ -326,10 +488,10 @@ async function loadConfig() {
 async function saveConfig() {
   const val = document.getElementById('config-select').value;
   if (!val) return;
-  const [name, fileKey] = val.split(':');
+  const [role, fileKey] = val.split(':');
   const content = document.getElementById('config-area').value;
   try {
-    const res = await fetch(`/api/config/${name}/${encodeURIComponent(fileKey)}`, {
+    const res = await fetch(`/api/config/${activeEcosystem}/${role}/${encodeURIComponent(fileKey)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ content })
@@ -342,6 +504,8 @@ async function saveConfig() {
   } catch(e) {}
 }
 
+// --- Discord Status ---
+
 async function setStatus() {
   const text = document.getElementById('status-text').value;
   const presence = document.getElementById('status-presence').value;
@@ -349,26 +513,161 @@ async function setStatus() {
     await fetch('/api/status/set', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, presence })
+      body: JSON.stringify({ text, presence, ecosystem: activeEcosystem })
     });
   } catch(e) {}
 }
 
 async function loadCurrentStatus() {
   try {
-    const res = await fetch('/api/status/get_presence');
+    const res = await fetch(`/api/status/get_presence?ecosystem=${activeEcosystem}`);
     const data = await res.json();
     if (data.text) document.getElementById('status-text').value = data.text;
+    else document.getElementById('status-text').value = '';
     if (data.presence) document.getElementById('status-presence').value = data.presence;
   } catch(e) {}
 }
 
-// Init
-fetchStatus();
-loadCurrentStatus();
-setInterval(fetchStatus, 5000);
+// --- Add Ecosystem Modal ---
+
+function openAddModal() {
+  document.getElementById('add-eco-modal').classList.add('open');
+  document.getElementById('eco-name').value = '';
+  document.getElementById('eco-label').value = '';
+  document.getElementById('eco-basedir').value = '';
+  document.getElementById('eco-maindir').value = '';
+  document.getElementById('eco-validation').innerHTML = '';
+  document.getElementById('eco-error').textContent = '';
+  document.getElementById('btn-add-eco').disabled = true;
+  document.getElementById('eco-name').focus();
+}
+
+function closeAddModal() {
+  document.getElementById('add-eco-modal').classList.remove('open');
+}
+
+function autoFillLabel() {
+  const name = document.getElementById('eco-name').value.trim();
+  const labelInput = document.getElementById('eco-label');
+  if (!labelInput.dataset.userEdited) {
+    // Auto-capitalize first letter
+    labelInput.value = name.charAt(0).toUpperCase() + name.slice(1);
+  }
+}
+
+async function validateEcosystem() {
+  const baseDir = document.getElementById('eco-basedir').value.trim();
+  const mainDir = document.getElementById('eco-maindir').value.trim();
+  const valDiv = document.getElementById('eco-validation');
+  const errDiv = document.getElementById('eco-error');
+  errDiv.textContent = '';
+
+  if (!baseDir) {
+    errDiv.textContent = 'Enter a base directory first.';
+    return;
+  }
+
+  try {
+    const res = await fetch('/api/ecosystems/validate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ base_dir: baseDir, main_bot_dir: mainDir })
+    });
+    const data = await res.json();
+
+    if (!data.base_exists) {
+      valDiv.innerHTML = '<span class="missing">Directory not found.</span>';
+      document.getElementById('btn-add-eco').disabled = true;
+      return;
+    }
+
+    let html = '';
+    const bf = data.bots_found || {};
+
+    if (mainDir) {
+      html += bf.main
+        ? `<div class="found">Main bot (${mainDir}/app.py)</div>`
+        : `<div class="missing">Main bot not found at ${mainDir}/</div>`;
+    }
+    html += bf.gardener
+      ? `<div class="found">Gardener found (${data.gardener_dir || 'Gardener-Enhanced'})</div>`
+      : `<div class="missing">No gardener directory found</div>`;
+    html += bf.groundskeeper
+      ? `<div class="found">Groundskeeper found (${data.groundskeeper_dir || 'Groundskeeper'})</div>`
+      : `<div class="missing">No groundskeeper directory found</div>`;
+
+    valDiv.innerHTML = html;
+
+    // Enable add button if at least one bot was found
+    const anyFound = Object.values(bf).some(v => v === true);
+    document.getElementById('btn-add-eco').disabled = !anyFound;
+  } catch(e) {
+    errDiv.textContent = 'Validation request failed.';
+  }
+}
+
+async function submitAddEcosystem() {
+  const name = document.getElementById('eco-name').value.trim().toLowerCase().replace(/\s+/g, '_');
+  const label = document.getElementById('eco-label').value.trim();
+  const baseDir = document.getElementById('eco-basedir').value.trim();
+  const mainDir = document.getElementById('eco-maindir').value.trim();
+  const errDiv = document.getElementById('eco-error');
+
+  if (!name || !label || !baseDir) {
+    errDiv.textContent = 'All fields are required.';
+    return;
+  }
+
+  try {
+    const res = await fetch('/api/ecosystems/add', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, label, base_dir: baseDir, main_bot_dir: mainDir })
+    });
+    const data = await res.json();
+
+    if (data.ok) {
+      closeAddModal();
+      // Refresh ecosystems and switch to new one
+      await loadEcosystems();
+      switchEcosystem(name);
+    } else {
+      errDiv.textContent = data.error || 'Failed to add ecosystem.';
+    }
+  } catch(e) {
+    errDiv.textContent = 'Request failed: ' + e.message;
+  }
+}
+
+async function removeEcosystem(name) {
+  const eco = ecosystemData[name];
+  const label = eco ? eco.label : name;
+  if (!confirm(`Remove "${label}" ecosystem?\n\nBots will be stopped but no files will be deleted.`)) return;
+
+  try {
+    await fetch('/api/ecosystems/remove', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name })
+    });
+
+    // If we removed the active one, switch to another
+    if (name === activeEcosystem) {
+      activeEcosystem = '';
+      columnsBuilt = false;
+      botRoles = [];
+    }
+    await loadEcosystems();
+    if (activeEcosystem) {
+      fetchStatus();
+    } else {
+      document.getElementById('columns').innerHTML = '<div class="empty-state">No ecosystems configured. Click + to add one.</div>';
+    }
+  } catch(e) {}
+}
 
 // --- Claude Chat ---
+
 let chatSessionId = '';
 let chatBusy = false;
 
@@ -381,8 +680,7 @@ function toggleChat() {
 
 function newChat() {
   chatSessionId = '';
-  const msgs = document.getElementById('chat-messages');
-  msgs.innerHTML = '';
+  document.getElementById('chat-messages').innerHTML = '';
   addChatMsg('system-msg', 'New conversation started.');
 }
 
@@ -396,12 +694,25 @@ function addChatMsg(cls, text) {
   return div;
 }
 
+function rebuildAttachDropdown() {
+  const sel = document.getElementById('attach-bot');
+  sel.innerHTML = '<option value="">Attach logs from...</option>';
+  for (const role of botRoles) {
+    const nameEl = document.querySelector(`#col-${role} .bot-name`);
+    const label = nameEl ? nameEl.textContent : role;
+    const opt = document.createElement('option');
+    opt.value = role;
+    opt.textContent = label + ' logs';
+    sel.appendChild(opt);
+  }
+}
+
 async function attachLogs() {
   const sel = document.getElementById('attach-bot');
-  const botName = sel.value;
-  if (!botName) return;
+  const role = sel.value;
+  if (!role) return;
   try {
-    const res = await fetch(`/api/claude/logs/${botName}`);
+    const res = await fetch(`/api/claude/logs/${activeEcosystem}/${role}`);
     const data = await res.json();
     if (data.log) {
       const input = document.getElementById('chat-input');
@@ -419,7 +730,6 @@ function chatKeyDown(e) {
     e.preventDefault();
     sendChatMessage();
   }
-  // Auto-resize textarea
   const ta = e.target;
   setTimeout(() => {
     ta.style.height = 'auto';
@@ -450,7 +760,7 @@ async function sendChatMessage() {
     const response = await fetch('/api/claude/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message, session_id: chatSessionId })
+      body: JSON.stringify({ message, session_id: chatSessionId, ecosystem: activeEcosystem })
     });
 
     const reader = response.body.getReader();
@@ -517,6 +827,29 @@ async function stopClaude() {
   } catch(e) {}
   document.getElementById('typing-indicator').textContent = 'Stopped.';
 }
+
+// --- Initialization ---
+
+// Override renderColumns to also store file info
+const _originalRenderColumns = renderColumns;
+renderColumns = function(data) {
+  _originalRenderColumns(data);
+  storeFileInfo(data);
+};
+
+// Boot sequence
+loadEcosystems();
+fetchStatus();
+setInterval(fetchStatus, 5000);
+setInterval(refreshAllLogs, 2000);
+
+// Track manual edits on label field
+document.addEventListener('DOMContentLoaded', () => {
+  const labelInput = document.getElementById('eco-label');
+  if (labelInput) {
+    labelInput.addEventListener('input', () => { labelInput.dataset.userEdited = 'true'; });
+  }
+});
 </script>
 </body>
 </html>
