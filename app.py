@@ -241,9 +241,23 @@ class BotProcess:
                     try:
                         parent = psutil.Process(self.pid)
                         children = parent.children(recursive=True)
+                        # Send SIGTERM first so bot can send goodbye messages
                         for child in children:
-                            child.kill()
-                        parent.kill()
+                            child.terminate()
+                        parent.terminate()
+                        # Give the bot a few seconds to notify active channels
+                        import time as _time
+                        _time.sleep(4)
+                        # Force kill anything still alive
+                        for child in children:
+                            try:
+                                child.kill()
+                            except psutil.NoSuchProcess:
+                                pass
+                        try:
+                            parent.kill()
+                        except psutil.NoSuchProcess:
+                            pass
                     except psutil.NoSuchProcess:
                         pass
 
