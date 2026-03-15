@@ -394,6 +394,16 @@ async function fetchStatus() {
 // --- Logs ---
 
 async function refreshAllLogs() {
+  // Skip refresh if user is selecting text in any log box (prevents clearing highlights)
+  const sel = window.getSelection();
+  if (sel && sel.toString().length > 0) {
+    const selNode = sel.anchorNode;
+    if (selNode) {
+      const parent = selNode.nodeType === 3 ? selNode.parentElement : selNode;
+      if (parent && parent.closest && parent.closest('.log-box')) return;
+    }
+  }
+
   for (const role of botRoles) {
     try {
       const res = await fetch(`/api/logs/${activeEcosystem}/${role}`);
