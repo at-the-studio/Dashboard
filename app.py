@@ -105,6 +105,7 @@ class BotProcess:
         self.start_time = None
         self.log = collections.deque(maxlen=MAX_LOG_LINES)
         self.lock = threading.Lock()
+        self._restarting = False
 
     def adopt_existing(self):
         """Detect and adopt an already-running process for this bot."""
@@ -273,9 +274,15 @@ class BotProcess:
                 return False, str(e)
 
     def restart(self):
-        self.stop()
-        time.sleep(1)
-        return self.start()
+        if self._restarting:
+            return False, "Restart already in progress"
+        self._restarting = True
+        try:
+            self.stop()
+            time.sleep(1)
+            return self.start()
+        finally:
+            self._restarting = False
 
     def get_status(self):
         if self.process and self.process.poll() is not None:
