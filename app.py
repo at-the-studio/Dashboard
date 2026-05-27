@@ -79,6 +79,10 @@ def build_bot_configs(eco):
     """Convert ecosystem definition into BotProcess-ready config dicts."""
     configs = {}
     base_dir = eco["base_dir"]
+    # Per-ecosystem Python (e.g. for venv-isolated bots like Sydney). Falls back to dashboard Python.
+    eco_python = eco.get("python", PYTHON)
+    if not os.path.isabs(eco_python):
+        eco_python = os.path.join(base_dir, eco_python)
     for role, bot_def in eco.get("bots", {}).items():
         bot_cwd = os.path.join(base_dir, bot_def["dir"])
         files = {}
@@ -89,6 +93,7 @@ def build_bot_configs(eco):
             "script": bot_def["script"],
             "cwd": bot_cwd,
             "files": files,
+            "python": eco_python,
         }
     return configs
 
@@ -195,7 +200,7 @@ class BotProcess:
                 env["PYTHONIOENCODING"] = "utf-8"
 
                 self.process = subprocess.Popen(
-                    [PYTHON, "-u", self.config["script"]],
+                    [self.config.get("python", PYTHON), "-u", self.config["script"]],
                     cwd=self.config["cwd"],
                     stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE,
@@ -283,6 +288,31 @@ class BotProcess:
             return self.start()
         finally:
             self._restarting = False
+
+    def reload_character(self):
+        """Send SIGUSR1 to the bot process to trigger hot-reload of character.xml
+        without restarting. The bot must have a SIGUSR1 handler registered for this
+        to do anything — Lang does as of 2026-05-24. Other bots that don't have a
+        handler will just ignore the signal (default behavior is to terminate the
+        process on SIGUSR1, but Python sets it to SIG_IGN by default for bots that
+        haven't explicitly registered a handler — verify per bot before relying on
+        this for them)."""
+        with self.lock:
+            if not self.pid:
+                return False, "Bot is not running"
+            try:
+                import signal as _sig
+                os.kill(self.pid, _sig.SIGUSR1)
+                self._append_log("[DASHBOARD] Sent SIGUSR1 — hot-reload character.xml requested")
+                return True, "Reload signal sent (check log for confirmation)"
+            except ProcessLookupError:
+                self.pid = None
+                self.status = "error"
+                return False, "Process not found (PID stale — was the bot killed?)"
+            except PermissionError:
+                return False, "Permission denied sending signal to bot process"
+            except Exception as e:
+                return False, f"{type(e).__name__}: {e}"
 
     def get_status(self):
         if self.process and self.process.poll() is not None:
@@ -628,6 +658,8 @@ def bot_action(ecosystem, role, action):
         ok, msg = bot.stop()
     elif action == "restart":
         ok, msg = bot.restart()
+    elif action == "reload_character":
+        ok, msg = bot.reload_character()
     else:
         return jsonify({"error": "Unknown action"}), 400
     return jsonify({"ok": ok, "msg": msg})

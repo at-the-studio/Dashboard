@@ -55,6 +55,7 @@
   .btn-start { background: #4ade80; color: #0f2009; }
   .btn-stop { background: #f87171; color: #2d0808; }
   .btn-restart { background: #facc15; color: #1a1000; }
+  .btn-reload-xml { background: #22d3ee; color: #001a1a; }
   .btn-clear { background: #334155; color: #94a3b8; }
   .btn-all { background: #6d28d9; color: white; padding: 6px 16px; }
 
@@ -343,6 +344,7 @@ function renderColumns(data) {
           <button class="btn-start" onclick="botAction('${role}', 'start')">Start</button>
           <button class="btn-stop" onclick="botAction('${role}', 'stop')">Stop</button>
           <button class="btn-restart" onclick="botAction('${role}', 'restart')">Restart</button>
+          <button class="btn-reload-xml" onclick="botAction('${role}', 'reload_character')" title="Hot-reload character.xml without restart (Lang only)">Reload XML</button>
           <button class="btn-clear" onclick="clearLog('${role}')">Clear</button>
         </div>
       </div>
