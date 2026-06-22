@@ -94,6 +94,11 @@ def build_bot_configs(eco):
             "cwd": bot_cwd,
             "files": files,
             "python": eco_python,
+            # Only bots that register a SIGUSR1 handler (the persona "main" bots —
+            # Lang/Salina/Sydney) can be hot-reloaded. Gardener/Groundskeeper do NOT,
+            # and SIGUSR1's OS default is to TERMINATE — so the Reload button must be
+            # gated on this or it kills them. Overridable per-bot in the ecosystem JSON. (audit #2)
+            "supports_reload": bot_def.get("supports_reload", role == "main"),
         }
     return configs
 
@@ -104,6 +109,7 @@ class BotProcess:
     def __init__(self, name, config):
         self.name = name
         self.config = config
+        self.supports_reload = config.get("supports_reload", False)  # SIGUSR1 hot-reload capable? (audit #2)
         self.process = None
         self.pid = None
         self.status = "stopped"  # stopped, starting, running, error
@@ -291,12 +297,15 @@ class BotProcess:
 
     def reload_character(self):
         """Send SIGUSR1 to the bot process to trigger hot-reload of character.xml
-        without restarting. The bot must have a SIGUSR1 handler registered for this
-        to do anything — Lang does as of 2026-05-24. Other bots that don't have a
-        handler will just ignore the signal (default behavior is to terminate the
-        process on SIGUSR1, but Python sets it to SIG_IGN by default for bots that
-        haven't explicitly registered a handler — verify per bot before relying on
-        this for them)."""
+        without restarting. The bot MUST have a SIGUSR1 handler registered (the
+        persona 'main' bots — Lang/Salina — do; Gardener/Groundskeeper do NOT).
+
+        WARNING: SIGUSR1's OS default action is to TERMINATE the process, not ignore
+        it (the old docstring's SIG_IGN claim was false and got bots killed). So we
+        only send it to bots flagged supports_reload — never blindly. (audit #2)"""
+        if not self.supports_reload:
+            return False, (f"'{self.config.get('label', self.name)}' has no SIGUSR1 hot-reload "
+                           "handler — sending the signal would KILL it. Use Restart instead.")
         with self.lock:
             if not self.pid:
                 return False, "Bot is not running"
