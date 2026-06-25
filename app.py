@@ -7,6 +7,7 @@ import threading
 import collections
 import psutil
 import json
+import mysql.connector  # for the memory-graph viewer (reads each bot's memory DB)
 from flask import Flask, jsonify, request, render_template, Response, session, redirect
 
 app = Flask(__name__)
@@ -911,6 +912,178 @@ def cleanup(signum=None, frame=None):
         for role, bot in eco_bots.items():
             bot.stop()
     sys.exit(0)
+
+
+# ============================================================================
+#  🕸️  MEMORY GRAPH VIEWER  (2026-06-25)
+#  Force-directed, Obsidian-style view of a bot's memory web. Lives on the
+#  dashboard (next to the DB), so it reads LIVE data and is reachable through the
+#  domain like everything else here — no Netlify, no cloud-DB-from-the-internet.
+# ============================================================================
+GRAPH_BOTS = {
+    "lang":   "/home/lang/Downloads/LangFinal/Lang/.env",
+    "salina": "/home/lang/Downloads/SalinaFinal/Salina/.env",
+    "sydney": "/home/lang/Downloads/SydneyFinal/Sydney-main/.env",
+}
+_NODE_COLORS = {
+    "entity": "#4A90E2", "event": "#F5A623", "emotion": "#BD10E0",
+    "knowledge": "#7ED321", "relationship": "#D0021B", "maintenance": "#9013FE",
+    "memory": "#8c7bff", "conversation": "#8c7bff",
+}
+
+def _graph_db_config(bot):
+    """Read a bot's memory-DB creds straight from its .env."""
+    cfg = {"host": "localhost", "database": "lang_memories", "user": "root", "password": None, "port": 3306}
+    env_path = GRAPH_BOTS.get(bot, GRAPH_BOTS["lang"])
+    try:
+        with open(env_path) as f:
+            for line in f:
+                line = line.strip()
+                for key, field in (("DB_HOST=", "host"), ("DB_NAME=", "database"),
+                                   ("DB_USER=", "user"), ("DB_PASSWORD=", "password"), ("DB_PORT=", "port")):
+                    if line.startswith(key):
+                        val = line.split("=", 1)[1].strip()
+                        cfg[field] = int(val) if (field == "port" and val) else val
+    except Exception as e:
+        print(f"[GRAPH] couldn't read {env_path}: {e}")
+    return cfg
+
+@app.route("/api/graph-data")
+def graph_data():
+    bot = request.args.get("bot", "lang")
+    if bot not in GRAPH_BOTS:
+        bot = "lang"
+    cfg = _graph_db_config(bot)
+    try:
+        conn = mysql.connector.connect(host=cfg["host"], database=cfg["database"], user=cfg["user"],
+                                       password=cfg["password"], port=cfg["port"], charset="utf8mb4")
+        cur = conn.cursor(dictionary=True)
+        cur.execute("SELECT id, content, node_type FROM memory_nodes")
+        rows = cur.fetchall()
+        edges = []
+        try:
+            cur.execute("SELECT source_id, target_id, weight FROM memory_edges")
+            edges = cur.fetchall()
+        except Exception:
+            edges = []  # table may not exist for a bot yet
+        cur.close(); conn.close()
+    except Exception as e:
+        return jsonify({"error": str(e), "nodes": [], "links": []})
+
+    valid, nodes = set(), []
+    for r in rows:
+        nid = r["id"]; valid.add(nid)
+        content = r.get("content")
+        if isinstance(content, (bytes, bytearray)):
+            content = content.decode("utf-8", "ignore")
+        summary = ""
+        try:
+            d = json.loads(content) if isinstance(content, str) else (content or {})
+            summary = (d.get("summary") or d.get("title") or "").strip()
+        except Exception:
+            summary = (content[:200] if isinstance(content, str) else "")
+        label = (summary[:40] + "…") if len(summary) > 41 else (summary or f"#{nid}")
+        ntype = (r.get("node_type") or "memory").lower()
+        nodes.append({"id": nid, "label": label, "title": (summary[:400] or label),
+                      "node_type": ntype, "color": _NODE_COLORS.get(ntype, "#8c7bff"), "value": 1})
+    deg = collections.defaultdict(int)
+    links = []
+    for e in edges:
+        s, t = e["source_id"], e["target_id"]
+        if s in valid and t in valid:
+            links.append({"from": s, "to": t, "value": float(e.get("weight") or 0.5)})
+            deg[s] += 1; deg[t] += 1
+    by_id = {n["id"]: n for n in nodes}
+    for nid, d in deg.items():
+        by_id[nid]["value"] = 1 + d
+    return jsonify({"bot": bot, "nodes": nodes, "links": links,
+                    "stats": {"nodes": len(nodes), "links": len(links), "connected": len(deg)}})
+
+@app.route("/graph")
+def graph_page():
+    return Response(_GRAPH_HTML, mimetype="text/html")
+
+_GRAPH_HTML = """<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Memory Graph</title>
+<script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+<style>
+  html,body{margin:0;height:100%;background:#0f0f1e;color:#e6e6f0;font-family:system-ui,Segoe UI,sans-serif;overflow:hidden}
+  #bar{position:fixed;top:0;left:0;right:0;height:52px;display:flex;align-items:center;gap:12px;padding:0 14px;
+       background:#15152a;border-bottom:1px solid #2d2d5e;z-index:10}
+  #bar h1{font-size:1rem;margin:0;color:#c084fc}
+  #bar select,#bar input{background:#1e1e3a;color:#e6e6f0;border:1px solid #34346a;border-radius:6px;padding:6px 10px;font-size:.85rem}
+  #search{width:240px}
+  #stats{margin-left:auto;font-size:.78rem;color:#9a9ac0}
+  #net{position:fixed;top:52px;left:0;right:0;bottom:0}
+  #sliders{position:fixed;left:14px;bottom:14px;background:rgba(21,21,42,.92);border:1px solid #2d2d5e;border-radius:10px;
+           padding:10px 12px;font-size:.72rem;z-index:10;width:180px}
+  #sliders label{display:block;margin:6px 0 2px;color:#9a9ac0}
+  #sliders input{width:100%}
+  #detail{position:fixed;right:14px;top:64px;width:300px;max-height:70vh;overflow:auto;background:rgba(21,21,42,.95);
+          border:1px solid #2d2d5e;border-radius:10px;padding:14px;font-size:.82rem;z-index:10;display:none;line-height:1.45}
+  #detail h3{margin:0 0 8px;color:#c084fc;font-size:.9rem}
+  #loading{position:fixed;inset:52px 0 0 0;display:flex;align-items:center;justify-content:center;color:#9a9ac0;z-index:5}
+</style></head><body>
+<div id="bar">
+  <h1>🕸️ Memory Graph</h1>
+  <select id="bot"><option value="lang">Lang</option><option value="salina">Salina</option><option value="sydney">Sydney</option></select>
+  <input id="search" placeholder="Search memories, people, topics…">
+  <button onclick="net&&net.fit()" style="background:#1e1e3a;color:#e6e6f0;border:1px solid #34346a;border-radius:6px;padding:6px 10px;cursor:pointer">Reset</button>
+  <span id="stats">loading…</span>
+</div>
+<div id="loading">Loading the memory web…</div>
+<div id="net"></div>
+<div id="detail"></div>
+<div id="sliders">
+  <label>Repel <span id="rv"></span></label><input id="repel" type="range" min="2000" max="60000" step="1000">
+  <label>Link length <span id="lv"></span></label><input id="link" type="range" min="40" max="320" step="10">
+  <label>Center gravity <span id="cv"></span></label><input id="center" type="range" min="0" max="60" step="1">
+</div>
+<script>
+let net=null, allNodes=[], nodesDS=null, edgesDS=null;
+function qbot(){ const u=new URLSearchParams(location.search); return u.get('bot')||'lang'; }
+function phys(){ return { repel: -Number(document.getElementById('repel').value),
+  link: Number(document.getElementById('link').value), center: Number(document.getElementById('center').value)/100 }; }
+function applyPhysics(){ const p=phys();
+  document.getElementById('rv').textContent=-p.repel; document.getElementById('lv').textContent=p.link;
+  document.getElementById('cv').textContent=p.center.toFixed(2);
+  if(net) net.setOptions({physics:{barnesHut:{gravitationalConstant:p.repel,springLength:p.link,centralGravity:p.center}}}); }
+['repel','link','center'].forEach(id=>document.getElementById(id).addEventListener('input',applyPhysics));
+document.getElementById('repel').value=18000; document.getElementById('link').value=130; document.getElementById('center').value=12;
+
+async function load(){
+  const bot=qbot(); document.getElementById('bot').value=bot;
+  document.getElementById('loading').style.display='flex';
+  const res=await fetch('/api/graph-data?bot='+bot); const data=await res.json();
+  if(data.error){ document.getElementById('stats').textContent='DB error: '+data.error; }
+  allNodes=data.nodes;
+  nodesDS=new vis.DataSet(data.nodes.map(n=>({id:n.id,label:n.label,title:n.title,value:n.value,
+     color:{background:n.color,border:n.color,highlight:{background:'#fff',border:n.color}},font:{color:'#cfd0e8',size:12}})));
+  edgesDS=new vis.DataSet(data.links.map((l,i)=>({id:i,from:l.from,to:l.to,value:l.value})));
+  const p=phys();
+  const options={ nodes:{shape:'dot',scaling:{min:6,max:38},borderWidth:1.5},
+    edges:{color:{color:'rgba(140,140,200,.18)',highlight:'#c084fc'},smooth:{type:'continuous'},width:.5},
+    physics:{solver:'barnesHut',stabilization:{iterations:180},
+      barnesHut:{gravitationalConstant:p.repel,centralGravity:p.center,springLength:p.link,springConstant:.035,damping:.5,avoidOverlap:.15}},
+    interaction:{hover:true,tooltipDelay:120,hideEdgesOnDrag:true} };
+  if(net) net.destroy();
+  net=new vis.Network(document.getElementById('net'),{nodes:nodesDS,edges:edgesDS},options);
+  net.once('stabilizationIterationsDone',()=>{document.getElementById('loading').style.display='none'; net.setOptions({physics:false});});
+  setTimeout(()=>document.getElementById('loading').style.display='none',6000);
+  net.on('click',p=>{ const d=document.getElementById('detail');
+    if(p.nodes.length){ const n=allNodes.find(x=>x.id===p.nodes[0]);
+      d.style.display='block'; d.innerHTML='<h3>'+(n.node_type||'memory')+'</h3>'+(n.title||n.label)+'<br><br><small style="color:#777">id '+n.id+'</small>'; }
+    else d.style.display='none'; });
+  const s=data.stats||{}; document.getElementById('stats').textContent=(s.nodes||0)+' memories · '+(s.links||0)+' links · '+(s.connected||0)+' connected';
+}
+document.getElementById('bot').addEventListener('change',e=>{ location.search='?bot='+e.target.value; });
+document.getElementById('search').addEventListener('input',e=>{
+  const q=e.target.value.trim().toLowerCase(); if(!nodesDS) return;
+  nodesDS.update(allNodes.map(n=>{ const hit=!q||(n.label+' '+(n.title||'')).toLowerCase().includes(q);
+    return {id:n.id, color:{background:hit?n.color:'rgba(90,90,120,.18)',border:hit?n.color:'rgba(90,90,120,.25)'},
+            font:{color:hit?'#cfd0e8':'rgba(120,120,150,.35)'}}; })); });
+applyPhysics(); load();
+</script></body></html>"""
 
 
 signal.signal(signal.SIGINT, cleanup)
