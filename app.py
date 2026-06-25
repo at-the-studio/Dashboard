@@ -1023,6 +1023,109 @@ def _people_hubs(cfg, mem_rows):
     return nodes, links
 
 
+def _knowledge_layer(cfg, mem_emb):
+    """KNOWLEDGE layer: Lang's distilled knowledge lives in a SEPARATE table
+    (`knowledge_base`) from his episodic memory (`memory_nodes`). Both share the same
+    384-dim all-MiniLM embedding space, so we can semantically link them:
+
+      • knowledge → memory : each knowledge entry's top-K nearest episodic memories —
+        i.e. the experiences it was distilled from / that it relates to.
+      • knowledge → knowledge : the knowledge web itself (top-K nearest knowledge).
+
+    Returns (nodes, links). Nodes are flagged is_knowledge + hidden (toggle in the UI)
+    so the default episodic view stays light; revealing them shows what Lang *learned*
+    layered onto what he *experienced*. Returns ([],[]) if knowledge_base is absent.
+    """
+    import numpy as np
+    K_TO_MEM = 3        # nearest episodic memories per knowledge entry
+    K_TO_MEM_SIM = 0.45
+    K_TO_K = 3          # nearest other knowledge entries
+    K_TO_K_SIM = 0.55
+    EMB_DIM = 384
+
+    try:
+        conn = mysql.connector.connect(host=cfg["host"], database=cfg["database"], user=cfg["user"],
+                                       password=cfg["password"], port=cfg["port"], charset="utf8mb4")
+        cur = conn.cursor(dictionary=True)
+        cur.execute("SELECT id, title, content, category, importance, embedding FROM knowledge_base")
+        krows = cur.fetchall()
+        cur.close(); conn.close()
+    except Exception as e:
+        print(f"[GRAPH] no knowledge layer ({e})")
+        return [], []
+
+    # build knowledge matrix
+    kids, kvecs, knodes = [], [], []
+    for r in krows:
+        blob = r.get("embedding")
+        if blob is None:
+            continue
+        try:
+            v = np.frombuffer(blob, dtype=np.float32)
+        except Exception:
+            continue
+        if v.shape[0] != EMB_DIM:
+            continue
+        kid = "kb:" + str(r["id"])
+        title = (r.get("title") or "").strip()
+        content = r.get("content")
+        if isinstance(content, (bytes, bytearray)):
+            content = content.decode("utf-8", "ignore")
+        snippet = (str(content)[:300] if content else "")
+        cat = (r.get("category") or "knowledge")
+        label = (title[:44] + "…") if len(title) > 45 else (title or cat)
+        kids.append(kid); kvecs.append(v)
+        knodes.append({"id": kid, "label": "📚 " + label,
+                       "title": f"[{cat}] {title}\n\n{snippet}",
+                       "node_type": "knowledge", "color": _NODE_COLORS.get("knowledge", "#7ED321"),
+                       "value": 3 + 6 * float(r.get("importance") or 0.5), "is_knowledge": True})
+    if not kids:
+        return [], []
+    K = np.vstack(kvecs).astype(np.float32)
+    K /= (np.linalg.norm(K, axis=1, keepdims=True) + 1e-9)
+
+    links = []
+    # knowledge → episodic memory (what each piece of knowledge was distilled from)
+    mids = [m for m, b in mem_emb.items() if b is not None]
+    mvecs = []
+    keep_mids = []
+    for m in mids:
+        try:
+            v = np.frombuffer(mem_emb[m], dtype=np.float32)
+        except Exception:
+            continue
+        if v.shape[0] == EMB_DIM:
+            keep_mids.append(m); mvecs.append(v)
+    if mvecs:
+        M = np.vstack(mvecs).astype(np.float32)
+        M /= (np.linalg.norm(M, axis=1, keepdims=True) + 1e-9)
+        KM = K @ M.T                          # knowledge × memory cosine
+        k = min(K_TO_MEM, KM.shape[1])
+        for i in range(KM.shape[0]):
+            nbr = np.argpartition(KM[i], -k)[-k:]
+            for j in nbr:
+                s = float(KM[i, j])
+                if s >= K_TO_MEM_SIM:
+                    links.append({"from": kids[i], "to": keep_mids[j], "value": round(s, 4), "kind": "knowledge"})
+
+    # knowledge → knowledge (the knowledge web)
+    KK = K @ K.T
+    np.fill_diagonal(KK, -1.0)
+    k = min(K_TO_K, KK.shape[0] - 1)
+    if k >= 1:
+        seen = set()
+        for i in range(KK.shape[0]):
+            nbr = np.argpartition(KK[i], -k)[-k:]
+            for j in nbr:
+                s = float(KK[i, j])
+                if s >= K_TO_K_SIM:
+                    a, b = (i, j) if i < j else (j, i)
+                    if a != b and (a, b) not in seen:
+                        seen.add((a, b))
+                        links.append({"from": kids[a], "to": kids[b], "value": round(s, 4), "kind": "knowledge"})
+    return knodes, links
+
+
 @app.route("/api/graph-data")
 def graph_data():
     bot = request.args.get("bot", "lang")
@@ -1033,7 +1136,7 @@ def graph_data():
         conn = mysql.connector.connect(host=cfg["host"], database=cfg["database"], user=cfg["user"],
                                        password=cfg["password"], port=cfg["port"], charset="utf8mb4")
         cur = conn.cursor(dictionary=True)
-        cur.execute("SELECT id, content, node_type FROM memory_nodes")
+        cur.execute("SELECT id, content, node_type, embedding FROM memory_nodes")
         rows = cur.fetchall()
         edges = []
         try:
@@ -1045,7 +1148,7 @@ def graph_data():
     except Exception as e:
         return jsonify({"error": str(e), "nodes": [], "links": []})
 
-    valid, nodes = set(), []
+    valid, nodes, mem_emb = set(), [], {}
     for r in rows:
         nid = r["id"]; valid.add(nid)
         content = r.get("content")
@@ -1066,6 +1169,7 @@ def graph_data():
         ntype = (r.get("node_type") or "memory").lower()
         nodes.append({"id": nid, "label": label, "title": (summary[:400] or label),
                       "node_type": ntype, "color": _NODE_COLORS.get(ntype, "#8c7bff"), "value": 1})
+        mem_emb[nid] = r.get("embedding")  # for the knowledge cross-layer
     deg = collections.defaultdict(int)
     links = []
     for e in edges:
@@ -1084,9 +1188,22 @@ def graph_data():
     nodes.extend(person_nodes)
     links.extend(person_links)
 
+    # knowledge layer: his distilled knowledge_base linked to the episodic memories
+    # it came from (hidden by default — toggle in the viewer)
+    know_nodes, know_links = [], []
+    try:
+        know_nodes, know_links = _knowledge_layer(cfg, mem_emb)
+        kn_ids = {n["id"] for n in know_nodes}
+        know_links = [l for l in know_links if (l["to"] in valid or l["to"] in kn_ids)]
+        nodes.extend(know_nodes)
+        links.extend(know_links)
+    except Exception as e:
+        print(f"[GRAPH] knowledge layer skipped: {e}")
+
     return jsonify({"bot": bot, "nodes": nodes, "links": links,
                     "stats": {"nodes": len(nodes), "links": len(links), "connected": len(deg),
-                              "memories": len(rows), "people": len(person_nodes)}})
+                              "memories": len(rows), "people": len(person_nodes),
+                              "knowledge": len(know_nodes)}})
 
 @app.route("/graph")
 def graph_page():
@@ -1119,6 +1236,8 @@ _GRAPH_HTML = """<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
   <input id="search" placeholder="Search memories, people, topics…">
   <label style="display:flex;align-items:center;gap:5px;font-size:.8rem;color:#40E0D0;cursor:pointer">
     <input id="people" type="checkbox" checked style="accent-color:#40E0D0">👤 People</label>
+  <label style="display:flex;align-items:center;gap:5px;font-size:.8rem;color:#7ED321;cursor:pointer">
+    <input id="knowledge" type="checkbox" style="accent-color:#7ED321">📚 Knowledge</label>
   <button onclick="net&&net.fit()" style="background:#1e1e3a;color:#e6e6f0;border:1px solid #34346a;border-radius:6px;padding:6px 10px;cursor:pointer">Reset</button>
   <span id="stats">loading…</span>
 </div>
@@ -1134,6 +1253,7 @@ _GRAPH_HTML = """<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
     <div><span style="color:#c084fc">━━</span> shared topic <span style="color:#666">(keyword)</span></div>
     <div><span style="color:#33d6d6">┄┄</span> related meaning <span style="color:#666">(semantic)</span></div>
     <div><span style="color:#40E0D0">★ ┄</span> person</div>
+    <div><span style="color:#7ED321">▪ ┄</span> knowledge <span style="color:#666">(distilled)</span></div>
   </div>
 </div>
 <script>
@@ -1159,20 +1279,27 @@ async function load(){
   if(data.error){ document.getElementById('stats').textContent='DB error: '+data.error; }
   allNodes=data.nodes;
   const showP=document.getElementById('people').checked;
-  nodesDS=new vis.DataSet(data.nodes.map(n=>n.is_person
-    ? {id:n.id,label:n.label,title:n.title,value:n.value,shape:'star',hidden:!showP,
+  const showK=document.getElementById('knowledge').checked;
+  nodesDS=new vis.DataSet(data.nodes.map(n=>{
+    if(n.is_person) return {id:n.id,label:n.label,title:n.title,value:n.value,shape:'star',hidden:!showP,
        color:{background:'#40E0D0',border:'#17A2A2',highlight:{background:'#fff',border:'#40E0D0'}},
-       font:{color:'#40E0D0',size:18,strokeWidth:3,strokeColor:'#0f0f1e'}}
-    : {id:n.id,label:n.label,title:n.title,value:n.value,
-       color:{background:n.color,border:n.color,highlight:{background:'#fff',border:n.color}},font:{color:'#cfd0e8',size:12}}));
+       font:{color:'#40E0D0',size:18,strokeWidth:3,strokeColor:'#0f0f1e'}};
+    if(n.is_knowledge) return {id:n.id,label:n.label,title:n.title,value:n.value,shape:'square',hidden:!showK,
+       color:{background:'#7ED321',border:'#4e8a12',highlight:{background:'#fff',border:'#7ED321'}},
+       font:{color:'#aef07a',size:12,strokeWidth:3,strokeColor:'#0f0f1e'}};
+    return {id:n.id,label:n.label,title:n.title,value:n.value,
+       color:{background:n.color,border:n.color,highlight:{background:'#fff',border:n.color}},font:{color:'#cfd0e8',size:12}};
+  }));
   edgesDS=new vis.DataSet(data.links.map((l,i)=>{
-    if(l.kind==='person') return {id:i,from:l.from,to:l.to,value:l.value,hidden:!showP,dashes:true,
+    if(l.kind==='person') return {id:i,kind:'person',from:l.from,to:l.to,value:l.value,hidden:!showP,dashes:true,
        color:{color:'rgba(64,224,208,.35)',highlight:'#40E0D0'},width:.7};
+    if(l.kind==='knowledge') return {id:i,kind:'knowledge',from:l.from,to:l.to,value:l.value,hidden:!showK,dashes:[2,3],
+       color:{color:'rgba(126,211,33,.30)',highlight:'#7ED321'},width:.6};
     if(l.etype==='shares_topic')  // keyword backbone — the readable topic skeleton (solid lavender)
-      return {id:i,from:l.from,to:l.to,value:l.value,etype:l.etype,
+      return {id:i,kind:'mem',from:l.from,to:l.to,value:l.value,etype:l.etype,
               color:{color:'rgba(160,140,255,.28)',highlight:'#c084fc'},width:.7};
     // semantic latent — the implicit leaps (thin dashed teal)
-    return {id:i,from:l.from,to:l.to,value:l.value,etype:l.etype,dashes:[3,4],
+    return {id:i,kind:'mem',from:l.from,to:l.to,value:l.value,etype:l.etype,dashes:[3,4],
             color:{color:'rgba(90,200,200,.22)',highlight:'#33d6d6'},width:.5};
   }));
   const p=phys();
@@ -1190,13 +1317,18 @@ async function load(){
     if(p.nodes.length){ const n=allNodes.find(x=>x.id===p.nodes[0]);
       d.style.display='block'; d.innerHTML='<h3>'+(n.node_type||'memory')+'</h3>'+(n.title||n.label)+'<br><br><small style="color:#777">id '+n.id+'</small>'; }
     else d.style.display='none'; });
-  const s=data.stats||{}; document.getElementById('stats').textContent=(s.memories||s.nodes||0)+' memories · '+(s.links||0)+' links · '+(s.connected||0)+' connected · '+(s.people||0)+' people';
+  const s=data.stats||{}; document.getElementById('stats').textContent=(s.memories||s.nodes||0)+' memories · '+(s.links||0)+' links · '+(s.connected||0)+' connected · '+(s.people||0)+' people · '+(s.knowledge||0)+' knowledge';
 }
-document.getElementById('people').addEventListener('change',e=>{
-  const show=e.target.checked; if(!nodesDS||!edgesDS) return;
-  nodesDS.update(allNodes.filter(n=>n.is_person).map(n=>({id:n.id,hidden:!show})));
-  const eu=[]; edgesDS.forEach(ed=>{ if(ed.dashes) eu.push({id:ed.id,hidden:!show}); }); edgesDS.update(eu);
-});
+function toggleLayer(isFlag, kind, show){
+  if(!nodesDS||!edgesDS) return;
+  nodesDS.update(allNodes.filter(isFlag).map(n=>({id:n.id,hidden:!show})));
+  const eu=[]; edgesDS.forEach(ed=>{ if(ed.kind===kind) eu.push({id:ed.id,hidden:!show}); }); edgesDS.update(eu);
+  // nodes revealed after the initial freeze have no layout — kick physics on briefly to settle them
+  if(show && net){ net.setOptions({physics:true});
+    clearTimeout(window._physTO); window._physTO=setTimeout(()=>net&&net.setOptions({physics:false}),4000); }
+}
+document.getElementById('people').addEventListener('change',e=>toggleLayer(n=>n.is_person,'person',e.target.checked));
+document.getElementById('knowledge').addEventListener('change',e=>toggleLayer(n=>n.is_knowledge,'knowledge',e.target.checked));
 document.getElementById('bot').addEventListener('change',e=>{ location.search='?bot='+e.target.value; });
 document.getElementById('search').addEventListener('input',e=>{
   const q=e.target.value.trim().toLowerCase(); if(!nodesDS) return;
