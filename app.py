@@ -1038,6 +1038,7 @@ _GRAPH_HTML = """<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
   <label>Repel <span id="rv"></span></label><input id="repel" type="range" min="2000" max="60000" step="1000">
   <label>Link length <span id="lv"></span></label><input id="link" type="range" min="40" max="320" step="10">
   <label>Center gravity <span id="cv"></span></label><input id="center" type="range" min="0" max="60" step="1">
+  <label>Node size <span id="sv"></span></label><input id="size" type="range" min="6" max="34" step="1">
 </div>
 <script>
 let net=null, allNodes=[], nodesDS=null, edgesDS=null;
@@ -1050,6 +1051,10 @@ function applyPhysics(){ const p=phys();
   if(net) net.setOptions({physics:{barnesHut:{gravitationalConstant:p.repel,springLength:p.link,centralGravity:p.center}}}); }
 ['repel','link','center'].forEach(id=>document.getElementById(id).addEventListener('input',applyPhysics));
 document.getElementById('repel').value=18000; document.getElementById('link').value=130; document.getElementById('center').value=12;
+document.getElementById('size').value=13;  // bigger default so isolated dots are visible
+function applySize(){ const v=Number(document.getElementById('size').value); document.getElementById('sv').textContent=v;
+  if(net) net.setOptions({nodes:{scaling:{min:v,max:v+30}}}); }
+document.getElementById('size').addEventListener('input',applySize); applySize();
 
 async function load(){
   const bot=qbot(); document.getElementById('bot').value=bot;
@@ -1061,7 +1066,8 @@ async function load(){
      color:{background:n.color,border:n.color,highlight:{background:'#fff',border:n.color}},font:{color:'#cfd0e8',size:12}})));
   edgesDS=new vis.DataSet(data.links.map((l,i)=>({id:i,from:l.from,to:l.to,value:l.value})));
   const p=phys();
-  const options={ nodes:{shape:'dot',scaling:{min:6,max:38},borderWidth:1.5},
+  const _sz=Number(document.getElementById('size').value);
+  const options={ nodes:{shape:'dot',scaling:{min:_sz,max:_sz+30},borderWidth:1.5},
     edges:{color:{color:'rgba(140,140,200,.18)',highlight:'#c084fc'},smooth:{type:'continuous'},width:.5},
     physics:{solver:'barnesHut',stabilization:{iterations:180},
       barnesHut:{gravitationalConstant:p.repel,centralGravity:p.center,springLength:p.link,springConstant:.035,damping:.5,avoidOverlap:.15}},
