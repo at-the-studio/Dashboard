@@ -8,6 +8,7 @@ import collections
 import psutil
 import json
 import mysql.connector  # for the memory-graph viewer (reads each bot's memory DB)
+import re  # people-hub matching in the memory graph
 from flask import Flask, jsonify, request, render_template, Response, session, redirect
 
 app = Flask(__name__)
@@ -948,6 +949,80 @@ def _graph_db_config(bot):
         print(f"[GRAPH] couldn't read {env_path}: {e}")
     return cfg
 
+def _people_hubs(cfg, mem_rows):
+    """Build PEOPLE hub-nodes for legibility.
+
+    The real people Lang/Salina knows live in relationship_profiles (keyed by Discord
+    *id*, never username — see CLAUDE.md). For each known person we anchor a single hub
+    node and link it to every memory that person appears in. Attribution uses the
+    reliable `user_<id>` speaker token in a memory's entities, plus a strict whole-word
+    match on the person's (ascii) name — NOT the noisy entity word-bag. So Myra, Sherry,
+    KiKi, etc. become visible anchors with their memories clustered around them, exactly
+    how he actually associates a memory with a person.
+    """
+    people = {}
+    try:
+        conn = mysql.connector.connect(host=cfg["host"], database=cfg["database"], user=cfg["user"],
+                                       password=cfg["password"], port=cfg["port"], charset="utf8mb4")
+        cur = conn.cursor(dictionary=True)
+        cur.execute("SELECT user_id, username, affinity_score FROM relationship_profiles")
+        for r in cur.fetchall():
+            uid = str(r["user_id"]).strip()
+            if uid and uid != "0":
+                people[uid] = {"name": (r.get("username") or uid), "affinity": r.get("affinity_score")}
+        cur.close(); conn.close()
+    except Exception as e:
+        print(f"[GRAPH] no people hubs ({e})")
+        return [], []
+
+    if not people:
+        return [], []
+
+    # pre-compile a strict whole-word name matcher per person (ascii names only — unicode/
+    # stylized handles mojibake and would mis-match; the user_<id> token covers those)
+    name_pat = {}
+    for uid, p in people.items():
+        nm = str(p["name"]).lower().strip()
+        if len(nm) >= 3 and nm.isascii():
+            name_pat[uid] = re.compile(r"\b" + re.escape(nm) + r"\b")
+
+    hub_mem = collections.defaultdict(list)
+    for r in mem_rows:
+        content = r.get("content")
+        if isinstance(content, (bytes, bytearray)):
+            content = content.decode("utf-8", "ignore")
+        try:
+            d = json.loads(content) if isinstance(content, str) else (content or {})
+        except Exception:
+            continue
+        ents = d.get("entities") or []
+        if isinstance(ents, list):
+            toks = [(e if isinstance(e, str) else (e.get("name", "") if isinstance(e, dict) else "")) for e in ents]
+        else:
+            toks = []
+        text = " ".join(toks).lower()
+        if not text:
+            continue
+        for uid in people:
+            if ("user_" + uid).lower() in text or (uid in name_pat and name_pat[uid].search(text)):
+                hub_mem[uid].append(r["id"])
+
+    nodes, links = [], []
+    for uid, mems in hub_mem.items():
+        if len(mems) < 2:               # a person needs ≥2 memories to be a meaningful hub
+            continue
+        p = people[uid]
+        hub_id = "person:" + uid
+        aff = p.get("affinity")
+        nodes.append({
+            "id": hub_id, "label": "👤 " + str(p["name"]),
+            "title": f"👤 {p['name']} · {len(mems)} memories" + (f" · affinity {aff}" if aff is not None else ""),
+            "node_type": "person", "color": "#FFD54A", "value": 6 + len(mems), "is_person": True})
+        for mid in mems:
+            links.append({"from": hub_id, "to": mid, "value": 0.6, "kind": "person"})
+    return nodes, links
+
+
 @app.route("/api/graph-data")
 def graph_data():
     bot = request.args.get("bot", "lang")
@@ -962,7 +1037,7 @@ def graph_data():
         rows = cur.fetchall()
         edges = []
         try:
-            cur.execute("SELECT source_id, target_id, weight FROM memory_edges")
+            cur.execute("SELECT source_id, target_id, weight, edge_type FROM memory_edges")
             edges = cur.fetchall()
         except Exception:
             edges = []  # table may not exist for a bot yet
@@ -991,13 +1066,22 @@ def graph_data():
     for e in edges:
         s, t = e["source_id"], e["target_id"]
         if s in valid and t in valid:
-            links.append({"from": s, "to": t, "value": float(e.get("weight") or 0.5)})
+            links.append({"from": s, "to": t, "value": float(e.get("weight") or 0.5),
+                          "etype": (e.get("edge_type") or "relates_to")})
             deg[s] += 1; deg[t] += 1
     by_id = {n["id"]: n for n in nodes}
     for nid, d in deg.items():
         by_id[nid]["value"] = 1 + d
+
+    # people-as-hub-nodes: anchor each known person and link them to their memories
+    person_nodes, person_links = _people_hubs(cfg, rows)
+    person_links = [l for l in person_links if l["to"] in valid]
+    nodes.extend(person_nodes)
+    links.extend(person_links)
+
     return jsonify({"bot": bot, "nodes": nodes, "links": links,
-                    "stats": {"nodes": len(nodes), "links": len(links), "connected": len(deg)}})
+                    "stats": {"nodes": len(nodes), "links": len(links), "connected": len(deg),
+                              "memories": len(rows), "people": len(person_nodes)}})
 
 @app.route("/graph")
 def graph_page():
@@ -1028,6 +1112,8 @@ _GRAPH_HTML = """<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
   <h1>🕸️ Memory Graph</h1>
   <select id="bot"><option value="lang">Lang</option><option value="salina">Salina</option><option value="sydney">Sydney</option></select>
   <input id="search" placeholder="Search memories, people, topics…">
+  <label style="display:flex;align-items:center;gap:5px;font-size:.8rem;color:#FFD54A;cursor:pointer">
+    <input id="people" type="checkbox" checked style="accent-color:#FFD54A">👤 People</label>
   <button onclick="net&&net.fit()" style="background:#1e1e3a;color:#e6e6f0;border:1px solid #34346a;border-radius:6px;padding:6px 10px;cursor:pointer">Reset</button>
   <span id="stats">loading…</span>
 </div>
@@ -1039,6 +1125,11 @@ _GRAPH_HTML = """<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
   <label>Link length <span id="lv"></span></label><input id="link" type="range" min="40" max="320" step="10">
   <label>Center gravity <span id="cv"></span></label><input id="center" type="range" min="0" max="60" step="1">
   <label>Node size <span id="sv"></span></label><input id="size" type="range" min="6" max="34" step="1">
+  <div style="margin-top:9px;border-top:1px solid #2d2d5e;padding-top:7px;line-height:1.7">
+    <div><span style="color:#c084fc">━━</span> shared topic <span style="color:#666">(keyword)</span></div>
+    <div><span style="color:#33d6d6">┄┄</span> related meaning <span style="color:#666">(semantic)</span></div>
+    <div><span style="color:#FFD54A">★ ┄</span> person</div>
+  </div>
 </div>
 <script>
 let net=null, allNodes=[], nodesDS=null, edgesDS=null;
@@ -1062,9 +1153,23 @@ async function load(){
   const res=await fetch('/api/graph-data?bot='+bot); const data=await res.json();
   if(data.error){ document.getElementById('stats').textContent='DB error: '+data.error; }
   allNodes=data.nodes;
-  nodesDS=new vis.DataSet(data.nodes.map(n=>({id:n.id,label:n.label,title:n.title,value:n.value,
-     color:{background:n.color,border:n.color,highlight:{background:'#fff',border:n.color}},font:{color:'#cfd0e8',size:12}})));
-  edgesDS=new vis.DataSet(data.links.map((l,i)=>({id:i,from:l.from,to:l.to,value:l.value})));
+  const showP=document.getElementById('people').checked;
+  nodesDS=new vis.DataSet(data.nodes.map(n=>n.is_person
+    ? {id:n.id,label:n.label,title:n.title,value:n.value,shape:'star',hidden:!showP,
+       color:{background:'#FFD54A',border:'#C9A400',highlight:{background:'#fff',border:'#FFD54A'}},
+       font:{color:'#FFD54A',size:18,strokeWidth:3,strokeColor:'#0f0f1e'}}
+    : {id:n.id,label:n.label,title:n.title,value:n.value,
+       color:{background:n.color,border:n.color,highlight:{background:'#fff',border:n.color}},font:{color:'#cfd0e8',size:12}}));
+  edgesDS=new vis.DataSet(data.links.map((l,i)=>{
+    if(l.kind==='person') return {id:i,from:l.from,to:l.to,value:l.value,hidden:!showP,dashes:true,
+       color:{color:'rgba(255,213,74,.35)',highlight:'#FFD54A'},width:.7};
+    if(l.etype==='shares_topic')  // keyword backbone — the readable topic skeleton (solid lavender)
+      return {id:i,from:l.from,to:l.to,value:l.value,etype:l.etype,
+              color:{color:'rgba(160,140,255,.28)',highlight:'#c084fc'},width:.7};
+    // semantic latent — the implicit leaps (thin dashed teal)
+    return {id:i,from:l.from,to:l.to,value:l.value,etype:l.etype,dashes:[3,4],
+            color:{color:'rgba(90,200,200,.22)',highlight:'#33d6d6'},width:.5};
+  }));
   const p=phys();
   const _sz=Number(document.getElementById('size').value);
   const options={ nodes:{shape:'dot',scaling:{min:_sz,max:_sz+30},borderWidth:1.5},
@@ -1080,8 +1185,13 @@ async function load(){
     if(p.nodes.length){ const n=allNodes.find(x=>x.id===p.nodes[0]);
       d.style.display='block'; d.innerHTML='<h3>'+(n.node_type||'memory')+'</h3>'+(n.title||n.label)+'<br><br><small style="color:#777">id '+n.id+'</small>'; }
     else d.style.display='none'; });
-  const s=data.stats||{}; document.getElementById('stats').textContent=(s.nodes||0)+' memories · '+(s.links||0)+' links · '+(s.connected||0)+' connected';
+  const s=data.stats||{}; document.getElementById('stats').textContent=(s.memories||s.nodes||0)+' memories · '+(s.links||0)+' links · '+(s.connected||0)+' connected · '+(s.people||0)+' people';
 }
+document.getElementById('people').addEventListener('change',e=>{
+  const show=e.target.checked; if(!nodesDS||!edgesDS) return;
+  nodesDS.update(allNodes.filter(n=>n.is_person).map(n=>({id:n.id,hidden:!show})));
+  const eu=[]; edgesDS.forEach(ed=>{ if(ed.dashes) eu.push({id:ed.id,hidden:!show}); }); edgesDS.update(eu);
+});
 document.getElementById('bot').addEventListener('change',e=>{ location.search='?bot='+e.target.value; });
 document.getElementById('search').addEventListener('input',e=>{
   const q=e.target.value.trim().toLowerCase(); if(!nodesDS) return;
