@@ -1017,7 +1017,7 @@ def _people_hubs(cfg, mem_rows):
         nodes.append({
             "id": hub_id, "label": "👤 " + str(p["name"]),
             "title": f"👤 {p['name']} · {len(mems)} memories" + (f" · affinity {aff}" if aff is not None else ""),
-            "node_type": "person", "color": "#FFD54A", "value": 6 + len(mems), "is_person": True})
+            "node_type": "person", "color": "#40E0D0", "value": 6 + len(mems), "is_person": True})
         for mid in mems:
             links.append({"from": hub_id, "to": mid, "value": 0.6, "kind": "person"})
     return nodes, links
@@ -1054,7 +1054,12 @@ def graph_data():
         summary = ""
         try:
             d = json.loads(content) if isinstance(content, str) else (content or {})
-            summary = (d.get("summary") or d.get("title") or "").strip()
+            # node types store their gist under different keys: event→summary,
+            # emotion→message, creation→theme/summary/title. Try them all so the
+            # detail panel never falls back to the bare id.
+            summary = (d.get("summary") or d.get("message") or d.get("theme")
+                       or d.get("title") or d.get("action") or d.get("content")
+                       or d.get("text") or d.get("description") or d.get("name") or "").strip()
         except Exception:
             summary = (content[:200] if isinstance(content, str) else "")
         label = (summary[:40] + "…") if len(summary) > 41 else (summary or f"#{nid}")
@@ -1112,8 +1117,8 @@ _GRAPH_HTML = """<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
   <h1>🕸️ Memory Graph</h1>
   <select id="bot"><option value="lang">Lang</option><option value="salina">Salina</option><option value="sydney">Sydney</option></select>
   <input id="search" placeholder="Search memories, people, topics…">
-  <label style="display:flex;align-items:center;gap:5px;font-size:.8rem;color:#FFD54A;cursor:pointer">
-    <input id="people" type="checkbox" checked style="accent-color:#FFD54A">👤 People</label>
+  <label style="display:flex;align-items:center;gap:5px;font-size:.8rem;color:#40E0D0;cursor:pointer">
+    <input id="people" type="checkbox" checked style="accent-color:#40E0D0">👤 People</label>
   <button onclick="net&&net.fit()" style="background:#1e1e3a;color:#e6e6f0;border:1px solid #34346a;border-radius:6px;padding:6px 10px;cursor:pointer">Reset</button>
   <span id="stats">loading…</span>
 </div>
@@ -1128,7 +1133,7 @@ _GRAPH_HTML = """<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
   <div style="margin-top:9px;border-top:1px solid #2d2d5e;padding-top:7px;line-height:1.7">
     <div><span style="color:#c084fc">━━</span> shared topic <span style="color:#666">(keyword)</span></div>
     <div><span style="color:#33d6d6">┄┄</span> related meaning <span style="color:#666">(semantic)</span></div>
-    <div><span style="color:#FFD54A">★ ┄</span> person</div>
+    <div><span style="color:#40E0D0">★ ┄</span> person</div>
   </div>
 </div>
 <script>
@@ -1156,13 +1161,13 @@ async function load(){
   const showP=document.getElementById('people').checked;
   nodesDS=new vis.DataSet(data.nodes.map(n=>n.is_person
     ? {id:n.id,label:n.label,title:n.title,value:n.value,shape:'star',hidden:!showP,
-       color:{background:'#FFD54A',border:'#C9A400',highlight:{background:'#fff',border:'#FFD54A'}},
-       font:{color:'#FFD54A',size:18,strokeWidth:3,strokeColor:'#0f0f1e'}}
+       color:{background:'#40E0D0',border:'#17A2A2',highlight:{background:'#fff',border:'#40E0D0'}},
+       font:{color:'#40E0D0',size:18,strokeWidth:3,strokeColor:'#0f0f1e'}}
     : {id:n.id,label:n.label,title:n.title,value:n.value,
        color:{background:n.color,border:n.color,highlight:{background:'#fff',border:n.color}},font:{color:'#cfd0e8',size:12}}));
   edgesDS=new vis.DataSet(data.links.map((l,i)=>{
     if(l.kind==='person') return {id:i,from:l.from,to:l.to,value:l.value,hidden:!showP,dashes:true,
-       color:{color:'rgba(255,213,74,.35)',highlight:'#FFD54A'},width:.7};
+       color:{color:'rgba(64,224,208,.35)',highlight:'#40E0D0'},width:.7};
     if(l.etype==='shares_topic')  // keyword backbone — the readable topic skeleton (solid lavender)
       return {id:i,from:l.from,to:l.to,value:l.value,etype:l.etype,
               color:{color:'rgba(160,140,255,.28)',highlight:'#c084fc'},width:.7};
