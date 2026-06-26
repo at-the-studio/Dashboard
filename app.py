@@ -932,6 +932,25 @@ _NODE_COLORS = {
     "memory": "#8c7bff", "conversation": "#8c7bff",
 }
 
+# Per-bot graph tuning. Defaults suit Lang/Salina; override per bot where a corpus's
+# embedding distribution differs (e.g. Sydney's memory<->memory cosine runs high, so
+# her knowledge->memory threshold is raised). person_max caps how many memories a single
+# person-hub links to, so a high-frequency person can't re-merge every cluster into a blob.
+# kw_etype names which memory_edges edge_type is the KEYWORD backbone for that bot
+# (Lang/Salina: 'shares_topic' keyword + 'relates_to' semantic; Sydney: 'relates_to'
+# keyword + 'similar_to' semantic). Used to style keyword vs semantic links correctly.
+_GRAPH_TUNING_DEFAULT = {"k_to_mem": 3, "k_to_mem_sim": 0.45, "k_to_k": 3, "k_to_k_sim": 0.55,
+                         "person_max": 18, "kw_to_mem": 3, "kw_df_max_ratio": 0.15,
+                         "kw_etype": "shares_topic"}
+_GRAPH_TUNING = {
+    "sydney": {"k_to_mem_sim": 0.55, "kw_etype": "relates_to"},  # higher cosine; relates_to is her keyword backbone
+}
+
+def _tuning(bot):
+    t = dict(_GRAPH_TUNING_DEFAULT)
+    t.update(_GRAPH_TUNING.get(bot, {}))
+    return t
+
 def _graph_db_config(bot):
     """Read a bot's memory-DB creds straight from its .env."""
     cfg = {"host": "localhost", "database": "lang_memories", "user": "root", "password": None, "port": 3306}
@@ -949,7 +968,7 @@ def _graph_db_config(bot):
         print(f"[GRAPH] couldn't read {env_path}: {e}")
     return cfg
 
-def _people_hubs(cfg, mem_rows):
+def _people_hubs(cfg, mem_rows, person_max=18):
     """Build PEOPLE hub-nodes for legibility.
 
     The real people Lang/Salina knows live in relationship_profiles (keyed by Discord
@@ -1003,27 +1022,35 @@ def _people_hubs(cfg, mem_rows):
         text = " ".join(toks).lower()
         if not text:
             continue
+        imp = float(r.get("importance") or 0.5)
         for uid in people:
             if ("user_" + uid).lower() in text or (uid in name_pat and name_pat[uid].search(text)):
-                hub_mem[uid].append(r["id"])
+                hub_mem[uid].append((imp, r["id"]))
 
     nodes, links = [], []
     for uid, mems in hub_mem.items():
         if len(mems) < 2:               # a person needs ≥2 memories to be a meaningful hub
             continue
+        total = len(mems)
+        # cap to the person's strongest memories (by importance) so a high-frequency
+        # person can't re-chain every cluster into one blob (their hub is then a small
+        # anchor, not a 500-edge mega-hub). Reversible via the 👤 People toggle.
+        mems.sort(key=lambda x: (x[0], x[1]), reverse=True)
+        kept = mems[:person_max]
         p = people[uid]
         hub_id = "person:" + uid
         aff = p.get("affinity")
+        shown = (f" (top {len(kept)} of {total})" if total > len(kept) else f" · {total} memories")
         nodes.append({
             "id": hub_id, "label": "👤 " + str(p["name"]),
-            "title": f"👤 {p['name']} · {len(mems)} memories" + (f" · affinity {aff}" if aff is not None else ""),
-            "node_type": "person", "color": "#40E0D0", "value": 6 + len(mems), "is_person": True})
-        for mid in mems:
+            "title": f"👤 {p['name']}{shown}" + (f" · affinity {aff}" if aff is not None else ""),
+            "node_type": "person", "color": "#40E0D0", "value": 6 + len(kept), "is_person": True})
+        for _imp, mid in kept:
             links.append({"from": hub_id, "to": mid, "value": 0.6, "kind": "person"})
     return nodes, links
 
 
-def _knowledge_layer(cfg, mem_emb):
+def _knowledge_layer(cfg, mem_emb, tuning):
     """KNOWLEDGE layer: Lang's distilled knowledge lives in a SEPARATE table
     (`knowledge_base`) from his episodic memory (`memory_nodes`). Both share the same
     384-dim all-MiniLM embedding space, so we can semantically link them:
@@ -1037,10 +1064,10 @@ def _knowledge_layer(cfg, mem_emb):
     layered onto what he *experienced*. Returns ([],[]) if knowledge_base is absent.
     """
     import numpy as np
-    K_TO_MEM = 3        # nearest episodic memories per knowledge entry
-    K_TO_MEM_SIM = 0.45
-    K_TO_K = 3          # nearest other knowledge entries
-    K_TO_K_SIM = 0.55
+    K_TO_MEM = tuning["k_to_mem"]        # nearest episodic memories per knowledge entry
+    K_TO_MEM_SIM = tuning["k_to_mem_sim"]
+    K_TO_K = tuning["k_to_k"]            # nearest other knowledge entries
+    K_TO_K_SIM = tuning["k_to_k_sim"]
     EMB_DIM = 384
 
     try:
@@ -1052,7 +1079,7 @@ def _knowledge_layer(cfg, mem_emb):
         cur.close(); conn.close()
     except Exception as e:
         print(f"[GRAPH] no knowledge layer ({e})")
-        return [], []
+        return [], [], {"knowledge_total": 0, "knowledge_embedded": 0}
 
     # build knowledge matrix
     kids, kvecs, knodes = [], [], []
@@ -1080,7 +1107,7 @@ def _knowledge_layer(cfg, mem_emb):
                        "node_type": "knowledge", "color": _NODE_COLORS.get("knowledge", "#7ED321"),
                        "value": 3 + 6 * float(r.get("importance") or 0.5), "is_knowledge": True})
     if not kids:
-        return [], []
+        return [], [], {"knowledge_total": len(krows), "knowledge_embedded": 0}
     K = np.vstack(kvecs).astype(np.float32)
     K /= (np.linalg.norm(K, axis=1, keepdims=True) + 1e-9)
 
@@ -1123,7 +1150,7 @@ def _knowledge_layer(cfg, mem_emb):
                     if a != b and (a, b) not in seen:
                         seen.add((a, b))
                         links.append({"from": kids[a], "to": kids[b], "value": round(s, 4), "kind": "knowledge"})
-    return knodes, links
+    return knodes, links, {"knowledge_total": len(krows), "knowledge_embedded": len(kids)}
 
 
 @app.route("/api/graph-data")
@@ -1132,11 +1159,12 @@ def graph_data():
     if bot not in GRAPH_BOTS:
         bot = "lang"
     cfg = _graph_db_config(bot)
+    tuning = _tuning(bot)
     try:
         conn = mysql.connector.connect(host=cfg["host"], database=cfg["database"], user=cfg["user"],
                                        password=cfg["password"], port=cfg["port"], charset="utf8mb4")
         cur = conn.cursor(dictionary=True)
-        cur.execute("SELECT id, content, node_type, embedding FROM memory_nodes")
+        cur.execute("SELECT id, content, node_type, importance, embedding FROM memory_nodes")
         rows = cur.fetchall()
         edges = []
         try:
@@ -1172,27 +1200,31 @@ def graph_data():
         mem_emb[nid] = r.get("embedding")  # for the knowledge cross-layer
     deg = collections.defaultdict(int)
     links = []
+    kw_etype = tuning["kw_etype"]
     for e in edges:
         s, t = e["source_id"], e["target_id"]
         if s in valid and t in valid:
+            etype = (e.get("edge_type") or "relates_to")
             links.append({"from": s, "to": t, "value": float(e.get("weight") or 0.5),
-                          "etype": (e.get("edge_type") or "relates_to")})
+                          "etype": etype, "mrole": ("keyword" if etype == kw_etype else "semantic")})
             deg[s] += 1; deg[t] += 1
     by_id = {n["id"]: n for n in nodes}
     for nid, d in deg.items():
         by_id[nid]["value"] = 1 + d
 
     # people-as-hub-nodes: anchor each known person and link them to their memories
-    person_nodes, person_links = _people_hubs(cfg, rows)
+    # (each person capped to their strongest memories so a high-frequency person
+    # doesn't re-merge every cluster into a blob)
+    person_nodes, person_links = _people_hubs(cfg, rows, tuning["person_max"])
     person_links = [l for l in person_links if l["to"] in valid]
     nodes.extend(person_nodes)
     links.extend(person_links)
 
     # knowledge layer: his distilled knowledge_base linked to the episodic memories
     # it came from (hidden by default — toggle in the viewer)
-    know_nodes, know_links = [], []
+    know_nodes, know_links, know_counts = [], [], {"knowledge_total": 0, "knowledge_embedded": 0}
     try:
-        know_nodes, know_links = _knowledge_layer(cfg, mem_emb)
+        know_nodes, know_links, know_counts = _knowledge_layer(cfg, mem_emb, tuning)
         kn_ids = {n["id"] for n in know_nodes}
         know_links = [l for l in know_links if (l["to"] in valid or l["to"] in kn_ids)]
         nodes.extend(know_nodes)
@@ -1200,10 +1232,14 @@ def graph_data():
     except Exception as e:
         print(f"[GRAPH] knowledge layer skipped: {e}")
 
+    mem_embedded = sum(1 for r in rows if r.get("embedding") is not None)
     return jsonify({"bot": bot, "nodes": nodes, "links": links,
                     "stats": {"nodes": len(nodes), "links": len(links), "connected": len(deg),
-                              "memories": len(rows), "people": len(person_nodes),
-                              "knowledge": len(know_nodes)}})
+                              "memories": len(rows), "memories_embedded": mem_embedded,
+                              "people": len(person_nodes),
+                              "knowledge": len(know_nodes),
+                              "knowledge_total": know_counts.get("knowledge_total", 0),
+                              "knowledge_embedded": know_counts.get("knowledge_embedded", 0)}})
 
 @app.route("/graph")
 def graph_page():
@@ -1235,7 +1271,7 @@ _GRAPH_HTML = """<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
   <select id="bot"><option value="lang">Lang</option><option value="salina">Salina</option><option value="sydney">Sydney</option></select>
   <input id="search" placeholder="Search memories, people, topics…">
   <label style="display:flex;align-items:center;gap:5px;font-size:.8rem;color:#40E0D0;cursor:pointer">
-    <input id="people" type="checkbox" checked style="accent-color:#40E0D0">👤 People</label>
+    <input id="people" type="checkbox" style="accent-color:#40E0D0">👤 People</label>
   <label style="display:flex;align-items:center;gap:5px;font-size:.8rem;color:#7ED321;cursor:pointer">
     <input id="knowledge" type="checkbox" style="accent-color:#7ED321">📚 Knowledge</label>
   <button onclick="net&&net.fit()" style="background:#1e1e3a;color:#e6e6f0;border:1px solid #34346a;border-radius:6px;padding:6px 10px;cursor:pointer">Reset</button>
@@ -1261,6 +1297,9 @@ let net=null, allNodes=[], nodesDS=null, edgesDS=null;
 function qbot(){ const u=new URLSearchParams(location.search); return u.get('bot')||'lang'; }
 function phys(){ return { repel: -Number(document.getElementById('repel').value),
   link: Number(document.getElementById('link').value), center: Number(document.getElementById('center').value)/100 }; }
+// per-edge spring length from weight: strong(w→1) short & tight, weak(w→0) long & loose
+function wlen(w){ const base=Number(document.getElementById('link').value)||130;
+  w=Math.max(0,Math.min(1,Number(w)||0)); return Math.round(Math.max(45,Math.min(340, base*(1.55-w)))); }
 function applyPhysics(){ const p=phys();
   document.getElementById('rv').textContent=-p.repel; document.getElementById('lv').textContent=p.link;
   document.getElementById('cv').textContent=p.center.toFixed(2);
@@ -1291,16 +1330,18 @@ async function load(){
        color:{background:n.color,border:n.color,highlight:{background:'#fff',border:n.color}},font:{color:'#cfd0e8',size:12}};
   }));
   edgesDS=new vis.DataSet(data.links.map((l,i)=>{
+    // weight-based spring length: STRONG links short (clusters pull tight), WEAK links
+    // long (bridges stretch) — so themes self-separate instead of balling up uniformly.
     if(l.kind==='person') return {id:i,kind:'person',from:l.from,to:l.to,value:l.value,hidden:!showP,dashes:true,
-       color:{color:'rgba(64,224,208,.35)',highlight:'#40E0D0'},width:.7};
-    if(l.kind==='knowledge') return {id:i,kind:'knowledge',from:l.from,to:l.to,value:l.value,hidden:!showK,dashes:[2,3],
-       color:{color:'rgba(126,211,33,.30)',highlight:'#7ED321'},width:.6};
-    if(l.etype==='shares_topic')  // keyword backbone — the readable topic skeleton (solid lavender)
+       length:wlen(0.18),color:{color:'rgba(64,224,208,.35)',highlight:'#40E0D0'},width:.7};  // person edges deliberately weak/long
+    if(l.kind==='knowledge'||l.kind==='knowledge_kw') return {id:i,kind:'knowledge',from:l.from,to:l.to,value:l.value,hidden:!showK,dashes:[2,3],
+       length:wlen(l.value),color:{color:'rgba(126,211,33,.30)',highlight:'#7ED321'},width:.6};
+    if(l.mrole==='keyword')  // keyword backbone — the readable topic skeleton (solid lavender)
       return {id:i,kind:'mem',from:l.from,to:l.to,value:l.value,etype:l.etype,
-              color:{color:'rgba(160,140,255,.28)',highlight:'#c084fc'},width:.7};
+              length:wlen(l.value),color:{color:'rgba(160,140,255,.28)',highlight:'#c084fc'},width:.7};
     // semantic latent — the implicit leaps (thin dashed teal)
     return {id:i,kind:'mem',from:l.from,to:l.to,value:l.value,etype:l.etype,dashes:[3,4],
-            color:{color:'rgba(90,200,200,.22)',highlight:'#33d6d6'},width:.5};
+            length:wlen(l.value),color:{color:'rgba(90,200,200,.22)',highlight:'#33d6d6'},width:.5};
   }));
   const p=phys();
   const _sz=Number(document.getElementById('size').value);
@@ -1317,7 +1358,9 @@ async function load(){
     if(p.nodes.length){ const n=allNodes.find(x=>x.id===p.nodes[0]);
       d.style.display='block'; d.innerHTML='<h3>'+(n.node_type||'memory')+'</h3>'+(n.title||n.label)+'<br><br><small style="color:#777">id '+n.id+'</small>'; }
     else d.style.display='none'; });
-  const s=data.stats||{}; document.getElementById('stats').textContent=(s.memories||s.nodes||0)+' memories · '+(s.links||0)+' links · '+(s.connected||0)+' connected · '+(s.people||0)+' people · '+(s.knowledge||0)+' knowledge';
+  const s=data.stats||{};
+  const kcov=(s.knowledge_total)?(' ('+(s.knowledge_embedded||0)+'/'+s.knowledge_total+' embedded)'):'';
+  document.getElementById('stats').textContent=(s.memories||s.nodes||0)+' memories · '+(s.links||0)+' links · '+(s.connected||0)+' connected · '+(s.people||0)+' people · '+(s.knowledge||0)+' knowledge'+kcov;
 }
 function toggleLayer(isFlag, kind, show){
   if(!nodesDS||!edgesDS) return;
