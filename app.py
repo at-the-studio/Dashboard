@@ -18,7 +18,7 @@ DASHBOARD_PASSWORD = "lilfarty2025"
 DASHBOARD_DIR = os.path.dirname(os.path.abspath(__file__))
 ECOSYSTEMS_FILE = os.path.join(DASHBOARD_DIR, "ecosystems.json")
 PYTHON = sys.executable  # Same Python running this script
-MAX_LOG_LINES = 500
+MAX_LOG_LINES = 2000  # raised 2026-06-27 — /lang-stream viewer needs more history
 
 # Default ecosystem for auto-bootstrap (Lang)
 DEFAULT_ECOSYSTEMS = {
@@ -1240,6 +1240,143 @@ def graph_data():
                               "knowledge": len(know_nodes),
                               "knowledge_total": know_counts.get("knowledge_total", 0),
                               "knowledge_embedded": know_counts.get("knowledge_embedded", 0)}})
+
+@app.route("/api/stream-data")
+def stream_data():
+    """Parse Lang's in-memory log for [STREAM] (outgoing messages) and
+    [THINKING] (native Gemini reasoning) lines, return as structured JSON
+    for the /lang-stream live viewer. User messages are intentionally
+    omitted per Myra — this is Lang's side of the conversation, his
+    thoughts and his replies, nothing else."""
+    bot_name = request.args.get("bot", "lang")
+    if bot_name not in bots or "main" not in bots[bot_name]:
+        return jsonify({"error": "Unknown bot", "entries": []})
+    lines = bots[bot_name]["main"].get_log()
+    entries = []
+    pending_thought = None  # buffer the most recent [THINKING] to pair with the next [STREAM]
+    for raw in lines:
+        line = raw.strip()
+        # Strip the dashboard's timestamp prefix ("[YYYY-MM-DD HH:MM:SS] ") if present
+        m = re.match(r'^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\]\s*(.*)$', line)
+        if m:
+            line = m.group(1)
+        if line.startswith("[THINKING]"):
+            # Format: [THINKING] (N tokens) <text>
+            tm = re.match(r'^\[THINKING\]\s*\((\d+)\s*tokens\)\s*(.*)$', line, re.DOTALL)
+            if tm:
+                pending_thought = {"tokens": int(tm.group(1)), "text": tm.group(2)}
+            else:
+                pending_thought = {"tokens": 0, "text": line[len("[THINKING]"):].strip()}
+        elif line.startswith("[STREAM]"):
+            payload = line[len("[STREAM]"):].strip()
+            try:
+                entry = json.loads(payload)
+                entry["thought"] = pending_thought   # may be None
+                entries.append(entry)
+            except Exception:
+                pass
+            pending_thought = None   # consumed (or discarded if STREAM failed to parse)
+    return jsonify({"bot": bot_name, "entries": entries[-200:],   # cap to last 200 for browser sanity
+                    "count": len(entries)})
+
+
+@app.route("/lang-stream")
+def lang_stream_page():
+    return Response(_STREAM_HTML, mimetype="text/html")
+
+
+_STREAM_HTML = """<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Lang Stream</title>
+<style>
+  html,body{margin:0;background:#0f0f1e;color:#e6e6f0;font-family:system-ui,Segoe UI,sans-serif}
+  #bar{position:sticky;top:0;display:flex;align-items:center;gap:12px;padding:12px 18px;
+       background:#15152a;border-bottom:1px solid #2d2d5e;z-index:10}
+  #bar h1{font-size:1rem;margin:0;color:#c084fc}
+  #bar select,#bar label{font-size:.8rem;color:#9a9ac0}
+  #bar select{background:#1e1e3a;color:#e6e6f0;border:1px solid #34346a;border-radius:6px;padding:4px 8px}
+  #stats{margin-left:auto;font-size:.78rem;color:#9a9ac0}
+  #feed{max-width:880px;margin:18px auto;padding:0 18px 80px}
+  .entry{margin:18px 0;padding:14px 16px;background:#15152a;border:1px solid #2d2d5e;border-radius:10px;line-height:1.55}
+  .meta{font-size:.78rem;color:#9a9ac0;margin-bottom:8px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .meta .to{color:#FFD54A;font-weight:600}
+  .meta .ch{color:#7fa6ff}
+  .meta .uid{color:#555;font-family:ui-monospace,monospace;font-size:.7rem}
+  .thought{margin:8px 0 12px;padding:10px 12px;background:#181d2a;border-left:3px solid #33d6d6;
+           border-radius:0 6px 6px 0;font-size:.85rem;color:#9ad9d9;white-space:pre-wrap;line-height:1.5}
+  .thought-label{display:inline-block;font-size:.7rem;color:#33d6d6;font-weight:600;letter-spacing:.5px;margin-bottom:4px}
+  .msg{white-space:pre-wrap;color:#e6e6f0;font-size:.95rem}
+  .spoiler{background:#444;color:#444;border-radius:3px;padding:0 4px;cursor:pointer;transition:color .2s}
+  .spoiler.revealed{color:#e6e6f0;background:#2a2a45}
+  .subtext{color:#9a9ac0;font-size:.82rem}
+  #empty{text-align:center;color:#555;padding:60px 20px}
+</style></head><body>
+<div id="bar">
+  <h1>🧠 Lang Stream</h1>
+  <select id="bot"><option value="lang">Lang</option><option value="salina">Salina</option><option value="sydney">Sydney</option></select>
+  <label><input id="thoughts" type="checkbox" checked> show thoughts</label>
+  <label><input id="autoscroll" type="checkbox" checked> auto-scroll</label>
+  <span id="stats">loading…</span>
+</div>
+<div id="feed"><div id="empty">waiting for activity…</div></div>
+<script>
+let lastCount = 0;
+function qbot(){ const u=new URLSearchParams(location.search); return u.get('bot')||'lang'; }
+// Render Discord-style markdown subset: ||spoiler||, line-leading "-# " as subtext.
+function renderMsg(text){
+  if(!text) return '';
+  const esc = s => s.replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+  return text.split('\\n').map(line=>{
+    let isSub = false;
+    if(line.startsWith('-# ')){ isSub = true; line = line.slice(3); }
+    let html = esc(line).replace(/\\|\\|([^|]+)\\|\\|/g,
+      (_, inner) => `<span class="spoiler" onclick="this.classList.toggle('revealed')">${inner}</span>`);
+    if(isSub) html = `<span class="subtext">${html}</span>`;
+    return html;
+  }).join('<br>');
+}
+function render(entries){
+  const feed = document.getElementById('feed');
+  const showThoughts = document.getElementById('thoughts').checked;
+  if(!entries.length){ feed.innerHTML = '<div id="empty">waiting for activity…</div>'; return; }
+  feed.innerHTML = entries.map(e => {
+    const meta = `<div class="meta">
+        <span>${e.ts||''}</span>
+        <span>Lang →</span>
+        <span class="to">${e.to||'?'}</span>
+        <span>in</span>
+        <span class="ch">#${e.channel||'?'}</span>
+        ${e.uid ? `<span class="uid">uid ${e.uid}</span>` : ''}
+        ${e.cid ? `<span class="uid">cid ${e.cid}</span>` : ''}
+      </div>`;
+    const thought = (showThoughts && e.thought) ? `
+      <div class="thought">
+        <div class="thought-label">🧠 NATIVE GEMINI THINKING · ${e.thought.tokens} tokens</div>
+        ${e.thought.text.replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}
+      </div>` : '';
+    const msg = `<div class="msg">${renderMsg(e.msg||'')}</div>`;
+    return `<div class="entry">${meta}${thought}${msg}</div>`;
+  }).join('');
+}
+async function tick(){
+  const bot = qbot(); document.getElementById('bot').value = bot;
+  try {
+    const r = await fetch('/api/stream-data?bot='+bot);
+    const data = await r.json();
+    document.getElementById('stats').textContent =
+      (data.count||0) + ' total · ' + (data.entries||[]).length + ' shown';
+    const grew = (data.count||0) > lastCount;
+    lastCount = data.count||0;
+    render(data.entries||[]);
+    if(grew && document.getElementById('autoscroll').checked){
+      window.scrollTo({top: document.body.scrollHeight, behavior: 'smooth'});
+    }
+  } catch(e){ document.getElementById('stats').textContent = 'fetch err: '+e; }
+}
+document.getElementById('bot').addEventListener('change', e => location.search = '?bot='+e.target.value);
+document.getElementById('thoughts').addEventListener('change', tick);
+tick(); setInterval(tick, 2500);   // poll every 2.5s
+</script></body></html>"""
+
 
 @app.route("/graph")
 def graph_page():
