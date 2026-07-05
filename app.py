@@ -327,11 +327,18 @@ class BotProcess:
 
     def get_status(self):
         if self.process and self.process.poll() is not None:
-            if self.status == "running" or self.status == "starting":
+            # Tracked subprocess exited. Clear the dead refs REGARDLESS of status
+            # so the adopt/self-heal path below can run. Bug (2026-07-05): these
+            # were only cleared when status was still running/starting — but
+            # _monitor() flips status to "error" the instant the process dies, so
+            # this branch was skipped, leaving a stale pid that wedged the bot as
+            # permanently "offline" and blocked re-adoption of an externally
+            # (re)started process.
+            if self.status in ("running", "starting"):
                 self.status = "error"
                 self._append_log(f"[SYSTEM] Bot exited with code {self.process.returncode}")
-                self.process = None
-                self.pid = None
+            self.process = None
+            self.pid = None
 
         if self.pid and not self.process:
             try:
