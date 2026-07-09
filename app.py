@@ -376,12 +376,19 @@ class BotProcess:
 
     def get_log(self):
         lines = list(self.log)
-        # A deque holding only [SYSTEM] chatter (the adoption notice) means the
-        # dashboard never captured real stdout — it can only pipe processes it
-        # spawned itself. Detached starts append to an on-disk recovery log
-        # (`setsid nohup ... >> lang_recovery.log`), so tail that instead — the
-        # console + /lang-stream stay alive no matter who started the bot.
-        # (Myra 2026-07-09)
+        # The deque is only LIVE while the running process is one WE spawned (we
+        # hold its stdout pipes). For an adopted process the deque is at best a
+        # frozen snapshot of a previous spawn — keying the fallback on "deque
+        # empty" froze the console at the old process's shutdown after every
+        # external restart (Myra 2026-07-09). Detached starts append to an
+        # on-disk recovery log, so that file is the live view when adopted.
+        if self.process is not None and self.process.poll() is None:
+            return lines                      # we spawned it, pipes are live
+        if self.process is None and self.pid is not None and self.status == "running":
+            tail = self._tail_recovery_log()  # adopted → file is the live view
+            return tail if tail else lines
+        # Nothing running: prefer the deque's death rattle if it holds real
+        # stdout (a spawned process's last words), else the file's.
         if any("[SYSTEM]" not in ln for ln in lines):
             return lines
         tail = self._tail_recovery_log()
