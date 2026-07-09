@@ -375,10 +375,51 @@ class BotProcess:
         }
 
     def get_log(self):
-        return list(self.log)
+        if self.log:
+            return list(self.log)
+        # Adopted process → the dashboard never captured its stdout (it can only
+        # pipe processes it spawned itself). Detached starts append to an on-disk
+        # recovery log (`setsid nohup ... >> lang_recovery.log`), so tail that
+        # instead — the console + /lang-stream stay alive no matter who started
+        # the bot. (Myra 2026-07-09)
+        return self._tail_recovery_log()
+
+    def _tail_recovery_log(self):
+        """Last MAX_LOG_LINES lines of the newest *recovery*.log in the bot's dir.
+        Reads only the final 1MB so a huge log can't stall the dashboard."""
+        try:
+            import glob as _glob
+            cwd = self.config.get("cwd") or ""
+            candidates = sorted(_glob.glob(os.path.join(cwd, "*recovery*.log")),
+                                key=os.path.getmtime, reverse=True)
+            if not candidates:
+                return []
+            path = candidates[0]
+            size = os.path.getsize(path)
+            with open(path, "rb") as f:
+                if size > 1_000_000:
+                    f.seek(-1_000_000, os.SEEK_END)
+                data = f.read()
+            lines = data.decode("utf-8", errors="replace").splitlines()
+            if size > 1_000_000 and lines:
+                lines = lines[1:]   # first line is probably a partial — drop it
+            return lines[-MAX_LOG_LINES:]
+        except Exception:
+            return []
 
     def clear_log(self):
         self.log.clear()
+        # Also truncate the on-disk recovery log so Clear doubles as rotation for
+        # detached-started bots. truncate (not delete) keeps the bot's append-mode
+        # fd valid — O_APPEND writes continue cleanly at the new EOF.
+        try:
+            import glob as _glob
+            cwd = self.config.get("cwd") or ""
+            for path in _glob.glob(os.path.join(cwd, "*recovery*.log")):
+                with open(path, "r+") as f:
+                    f.truncate(0)
+        except Exception:
+            pass
 
     def _read_stream(self, stream, stream_name):
         try:
