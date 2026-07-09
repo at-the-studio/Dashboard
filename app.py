@@ -375,14 +375,17 @@ class BotProcess:
         }
 
     def get_log(self):
-        if self.log:
-            return list(self.log)
-        # Adopted process → the dashboard never captured its stdout (it can only
-        # pipe processes it spawned itself). Detached starts append to an on-disk
-        # recovery log (`setsid nohup ... >> lang_recovery.log`), so tail that
-        # instead — the console + /lang-stream stay alive no matter who started
-        # the bot. (Myra 2026-07-09)
-        return self._tail_recovery_log()
+        lines = list(self.log)
+        # A deque holding only [SYSTEM] chatter (the adoption notice) means the
+        # dashboard never captured real stdout — it can only pipe processes it
+        # spawned itself. Detached starts append to an on-disk recovery log
+        # (`setsid nohup ... >> lang_recovery.log`), so tail that instead — the
+        # console + /lang-stream stay alive no matter who started the bot.
+        # (Myra 2026-07-09)
+        if any("[SYSTEM]" not in ln for ln in lines):
+            return lines
+        tail = self._tail_recovery_log()
+        return (tail + lines) if tail else lines
 
     def _tail_recovery_log(self):
         """Last MAX_LOG_LINES lines of the newest *recovery*.log in the bot's dir.
