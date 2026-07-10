@@ -207,27 +207,38 @@ class BotProcess:
                 env["PYTHONUNBUFFERED"] = "1"
                 env["PYTHONIOENCODING"] = "utf-8"
 
+                # Spawn writing console to the bot's recovery log file, NOT a pipe.
+                # A dashboard-held pipe freezes the bot if the dashboard dies or
+                # restarts: nobody reads the pipe, it fills (~64KB), and the bot's
+                # next print() blocks forever (Sydney's freezes, 2026-07-09). A file
+                # can't do that, survives dashboard restarts, and is what the console
+                # viewer tails anyway. Reuse the dir's existing *recovery*.log so
+                # Lang stays on lang_recovery.log across dash/detached starts.
+                import glob as _glob
+                _cwd = self.config["cwd"]
+                _existing = sorted(_glob.glob(os.path.join(_cwd, "*recovery*.log")),
+                                   key=os.path.getmtime, reverse=True)
+                log_path = _existing[0] if _existing else os.path.join(_cwd, f"{self.name}_recovery.log")
+                logf = open(log_path, "a", encoding="utf-8", errors="replace")
+                _marker_offset = logf.tell()   # only scan output from THIS run for the running-marker
+
                 self.process = subprocess.Popen(
                     [self.config.get("python", PYTHON), "-u", self.config["script"]],
-                    cwd=self.config["cwd"],
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
+                    cwd=_cwd,
+                    stdout=logf,
+                    stderr=subprocess.STDOUT,
                     stdin=subprocess.DEVNULL,
                     env=env,
-                    text=True,
-                    encoding="utf-8",
-                    errors="replace",
                 )
+                logf.close()   # child holds its own copy of the fd
                 self.pid = self.process.pid
+                self._append_log(f"[SYSTEM] Console → {os.path.basename(log_path)} (freeze-proof; viewer tails the file)")
 
+                # No pipe → no _read_stream threads. Status flips to "running" via
+                # the file watcher; _monitor still catches exit.
                 threading.Thread(
-                    target=self._read_stream,
-                    args=(self.process.stdout, "stdout"),
-                    daemon=True,
-                ).start()
-                threading.Thread(
-                    target=self._read_stream,
-                    args=(self.process.stderr, "stderr"),
+                    target=self._watch_file_for_running,
+                    args=(log_path, _marker_offset),
                     daemon=True,
                 ).start()
                 threading.Thread(
@@ -382,9 +393,21 @@ class BotProcess:
         # empty" froze the console at the old process's shutdown after every
         # external restart (Myra 2026-07-09). Detached starts append to an
         # on-disk recovery log, so that file is the live view when adopted.
+        if self.process is not None and self.process.poll() is None and self.process.stdout is not None:
+            # If we spawned it but the stdout deque holds no real output, the bot has
+            # redirected its own stdout to an on-disk recovery log (freeze-proof
+            # logging — e.g. Sydney 2026-07-09), so the pipe is intentionally empty.
+            # Read that file as the live console. Bots that log to the pipe normally
+            # have real deque content and skip this branch — unaffected.
+            if not any("[SYSTEM]" not in ln for ln in lines):
+                tail = self._tail_recovery_log()
+                if tail:
+                    return tail
+            return lines                      # we spawned it with pipes, pipes are live
         if self.process is not None and self.process.poll() is None:
-            return lines                      # we spawned it, pipes are live
-        if self.process is None and self.pid is not None and self.status == "running":
+            tail = self._tail_recovery_log()  # we spawned it stdout→file → file is the live view
+            return tail if tail else lines
+        if self.process is None and self.pid is not None and self.status in ("running", "starting"):
             tail = self._tail_recovery_log()  # adopted → file is the live view
             return tail if tail else lines
         # Nothing running: prefer the deque's death rattle if it holds real
@@ -430,6 +453,27 @@ class BotProcess:
                     f.truncate(0)
         except Exception:
             pass
+
+    def _watch_file_for_running(self, log_path, offset):
+        """File-fed spawns have no pipe for _read_stream's marker detection —
+        watch the log file (from this run's offset only, so a previous run's
+        markers can't false-positive) and flip status to running. Falls back to
+        'process survived 3 minutes = running' if the markers never appear."""
+        deadline = time.time() + 180
+        markers = ("has connected to discord", "logged in as", "bot activated", "serving flask")
+        while time.time() < deadline and self.status == "starting":
+            try:
+                with open(log_path, "rb") as f:
+                    f.seek(offset)
+                    chunk = f.read().decode("utf-8", errors="replace").lower()
+                if any(m in chunk for m in markers):
+                    self.status = "running"
+                    return
+            except FileNotFoundError:
+                pass
+            time.sleep(3)
+        if self.status == "starting" and self.process and self.process.poll() is None:
+            self.status = "running"
 
     def _read_stream(self, stream, stream_name):
         try:
