@@ -1028,10 +1028,20 @@ GRAPH_BOTS = {
     "salina": "/home/lang/Downloads/SalinaFinal/Salina/.env",
     "sydney": "/home/lang/Downloads/SydneyFinal/Sydney-main/.env",
 }
+# Palette matched to the ViiBR Music logo (Myra 2026-07-15): its gradient runs
+# orange -> pink/magenta -> purple -> indigo on near-black. Node types are mapped
+# along that same run so the graph reads as one family instead of a rainbow.
+# event stays at the warm end (it's ~80% of nodes, so it sets the overall tone);
+# knowledge is dark lavender per her explicit ask; the old green/red/blue outliers
+# are gone. Background lives in _GRAPH_HTML (html,body) — keep the two in sync.
 _NODE_COLORS = {
-    "entity": "#4A90E2", "event": "#F5A623", "emotion": "#BD10E0",
-    "knowledge": "#7ED321", "relationship": "#D0021B", "maintenance": "#9013FE",
-    "memory": "#8c7bff", "conversation": "#8c7bff",
+    "event": "#FF8551",        # vivid orange — the V. (#FFA987 first try read as pale pastel)
+    "relationship": "#F2545B",  # warm red-orange
+    "emotion": "#FF3D9A",       # pink/magenta — the "ii"
+    "maintenance": "#C04AE8",   # magenta-purple — the B
+    "knowledge": "#8B72C9",     # dark lavender (her ask)
+    "entity": "#6C5CE7",        # indigo/blue-violet — the R
+    "memory": "#8c7bff", "conversation": "#8c7bff",  # light periwinkle, already in-family
 }
 
 # Per-bot graph tuning. Defaults suit Lang/Salina; override per bot where a corpus's
@@ -1146,7 +1156,7 @@ def _people_hubs(cfg, mem_rows, person_max=18):
         nodes.append({
             "id": hub_id, "label": "👤 " + str(p["name"]),
             "title": f"👤 {p['name']}{shown}" + (f" · affinity {aff}" if aff is not None else ""),
-            "node_type": "person", "color": "#40E0D0", "value": 6 + len(kept), "is_person": True})
+            "node_type": "person", "color": "#FF2D95", "value": 6 + len(kept), "is_person": True})
         for _imp, mid in kept:
             links.append({"from": hub_id, "to": mid, "value": 0.6, "kind": "person"})
     return nodes, links
@@ -1206,7 +1216,7 @@ def _knowledge_layer(cfg, mem_emb, tuning):
         kids.append(kid); kvecs.append(v)
         knodes.append({"id": kid, "label": "📚 " + label,
                        "title": f"[{cat}] {title}\n\n{snippet}",
-                       "node_type": "knowledge", "color": _NODE_COLORS.get("knowledge", "#7ED321"),
+                       "node_type": "knowledge", "color": _NODE_COLORS.get("knowledge", "#8B72C9"),
                        "value": 3 + 6 * float(r.get("importance") or 0.5), "is_knowledge": True})
     if not kids:
         return [], [], {"knowledge_total": len(krows), "knowledge_embedded": 0}
@@ -1488,7 +1498,7 @@ _GRAPH_HTML = """<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Memory Graph</title>
 <script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
 <style>
-  html,body{margin:0;height:100%;background:#0f0f1e;color:#e6e6f0;font-family:system-ui,Segoe UI,sans-serif;overflow:hidden}
+  html,body{margin:0;height:100%;background:#120a1f;color:#e6e6f0;font-family:system-ui,Segoe UI,sans-serif;overflow:hidden}
   #bar{position:fixed;top:0;left:0;right:0;height:52px;display:flex;align-items:center;gap:12px;padding:0 14px;
        background:#15152a;border-bottom:1px solid #2d2d5e;z-index:10}
   #bar h1{font-size:1rem;margin:0;color:#c084fc}
@@ -1509,10 +1519,10 @@ _GRAPH_HTML = """<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
   <h1>🕸️ Memory Graph</h1>
   <select id="bot"><option value="lang">Lang</option><option value="salina">Salina</option><option value="sydney">Sydney</option></select>
   <input id="search" placeholder="Search memories, people, topics…">
-  <label style="display:flex;align-items:center;gap:5px;font-size:.8rem;color:#40E0D0;cursor:pointer">
-    <input id="people" type="checkbox" style="accent-color:#40E0D0">👤 People</label>
-  <label style="display:flex;align-items:center;gap:5px;font-size:.8rem;color:#7ED321;cursor:pointer">
-    <input id="knowledge" type="checkbox" style="accent-color:#7ED321">📚 Knowledge</label>
+  <label style="display:flex;align-items:center;gap:5px;font-size:.8rem;color:#FF2D95;cursor:pointer">
+    <input id="people" type="checkbox" style="accent-color:#FF2D95">👤 People</label>
+  <label style="display:flex;align-items:center;gap:5px;font-size:.8rem;color:#8B72C9;cursor:pointer">
+    <input id="knowledge" type="checkbox" style="accent-color:#8B72C9">📚 Knowledge</label>
   <button onclick="net&&net.fit()" style="background:#1e1e3a;color:#e6e6f0;border:1px solid #34346a;border-radius:6px;padding:6px 10px;cursor:pointer">Reset</button>
   <span id="stats">loading…</span>
 </div>
@@ -1526,9 +1536,9 @@ _GRAPH_HTML = """<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
   <label>Node size <span id="sv"></span></label><input id="size" type="range" min="6" max="34" step="1">
   <div style="margin-top:9px;border-top:1px solid #2d2d5e;padding-top:7px;line-height:1.7">
     <div><span style="color:#c084fc">━━</span> shared topic <span style="color:#666">(keyword)</span></div>
-    <div><span style="color:#33d6d6">┄┄</span> related meaning <span style="color:#666">(semantic)</span></div>
-    <div><span style="color:#40E0D0">★ ┄</span> person</div>
-    <div><span style="color:#7ED321">▪ ┄</span> knowledge <span style="color:#666">(distilled)</span></div>
+    <div><span style="color:#A78BFA">┄┄</span> related meaning <span style="color:#666">(semantic)</span></div>
+    <div><span style="color:#FF2D95">★ ┄</span> person</div>
+    <div><span style="color:#8B72C9">▪ ┄</span> knowledge <span style="color:#666">(distilled)</span></div>
   </div>
 </div>
 <script>
@@ -1560,11 +1570,11 @@ async function load(){
   const showK=document.getElementById('knowledge').checked;
   nodesDS=new vis.DataSet(data.nodes.map(n=>{
     if(n.is_person) return {id:n.id,label:n.label,title:n.title,value:n.value,shape:'star',hidden:!showP,
-       color:{background:'#40E0D0',border:'#17A2A2',highlight:{background:'#fff',border:'#40E0D0'}},
-       font:{color:'#40E0D0',size:18,strokeWidth:3,strokeColor:'#0f0f1e'}};
+       color:{background:'#FF2D95',border:'#B01366',highlight:{background:'#fff',border:'#FF2D95'}},
+       font:{color:'#FF2D95',size:18,strokeWidth:3,strokeColor:'#120a1f'}};
     if(n.is_knowledge) return {id:n.id,label:n.label,title:n.title,value:n.value,shape:'square',hidden:!showK,
-       color:{background:'#7ED321',border:'#4e8a12',highlight:{background:'#fff',border:'#7ED321'}},
-       font:{color:'#aef07a',size:12,strokeWidth:3,strokeColor:'#0f0f1e'}};
+       color:{background:'#8B72C9',border:'#5E4A96',highlight:{background:'#fff',border:'#8B72C9'}},
+       font:{color:'#C4B5F5',size:12,strokeWidth:3,strokeColor:'#120a1f'}};
     return {id:n.id,label:n.label,title:n.title,value:n.value,
        color:{background:n.color,border:n.color,highlight:{background:'#fff',border:n.color}},font:{color:'#cfd0e8',size:12}};
   }));
@@ -1572,15 +1582,15 @@ async function load(){
     // weight-based spring length: STRONG links short (clusters pull tight), WEAK links
     // long (bridges stretch) — so themes self-separate instead of balling up uniformly.
     if(l.kind==='person') return {id:i,kind:'person',from:l.from,to:l.to,value:l.value,hidden:!showP,dashes:true,
-       length:wlen(0.18),color:{color:'rgba(64,224,208,.35)',highlight:'#40E0D0'},width:.7};  // person edges deliberately weak/long
+       length:wlen(0.18),color:{color:'rgba(255,45,149,.35)',highlight:'#FF2D95'},width:.7};  // person edges deliberately weak/long
     if(l.kind==='knowledge'||l.kind==='knowledge_kw') return {id:i,kind:'knowledge',from:l.from,to:l.to,value:l.value,hidden:!showK,dashes:[2,3],
-       length:wlen(l.value),color:{color:'rgba(126,211,33,.30)',highlight:'#7ED321'},width:.6};
+       length:wlen(l.value),color:{color:'rgba(139,114,201,.32)',highlight:'#8B72C9'},width:.6};
     if(l.mrole==='keyword')  // keyword backbone — the readable topic skeleton (solid lavender)
       return {id:i,kind:'mem',from:l.from,to:l.to,value:l.value,etype:l.etype,
               length:wlen(l.value),color:{color:'rgba(160,140,255,.28)',highlight:'#c084fc'},width:.7};
     // semantic latent — the implicit leaps (thin dashed teal)
     return {id:i,kind:'mem',from:l.from,to:l.to,value:l.value,etype:l.etype,dashes:[3,4],
-            length:wlen(l.value),color:{color:'rgba(90,200,200,.22)',highlight:'#33d6d6'},width:.5};
+            length:wlen(l.value),color:{color:'rgba(167,139,250,.22)',highlight:'#A78BFA'},width:.5};
   }));
   const p=phys();
   const _sz=Number(document.getElementById('size').value);
