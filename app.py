@@ -1496,7 +1496,11 @@ def graph_page():
 
 _GRAPH_HTML = """<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Memory Graph</title>
-<script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+<script src="/static/vis-network.min.js"></script>
+<!-- Vendored 2026-07-28. Was unpkg CDN: the unversioned URL returned HTTP 000 / 0 bytes
+     on this connection, and even the working mirrors took 19-22s for ~650KB. The page
+     returned 200 with vis undefined, so the canvas stayed blank forever. Served locally
+     now — instant, and the graph no longer needs the network at all. -->
 <style>
   html,body{margin:0;height:100%;background:#120a1f;color:#e6e6f0;font-family:system-ui,Segoe UI,sans-serif;overflow:hidden}
   #bar{position:fixed;top:0;left:0;right:0;height:52px;display:flex;align-items:center;gap:12px;padding:0 14px;
