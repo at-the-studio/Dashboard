@@ -101,6 +101,14 @@ def build_bot_configs(eco):
             # and SIGUSR1's OS default is to TERMINATE — so the Reload button must be
             # gated on this or it kills them. Overridable per-bot in the ecosystem JSON. (audit #2)
             "supports_reload": bot_def.get("supports_reload", role == "main"),
+            # Boot-time auto-start opt-out. The boot loop starts every managed bot that
+            # wasn't adopted, which means restarting the dashboard RESURRECTS anything
+            # deliberately stopped — that is what put Salina back on Discord 2026-08-01
+            # after she'd been switched off on purpose. Defaults True, so nothing changes
+            # for bots that don't set it. Only the boot loop honours this: the UI's
+            # Start and Start-All buttons are explicit user actions and stay ungated,
+            # so a false here still leaves the bot one click away. (2026-08-04)
+            "autostart": bot_def.get("autostart", True),
         }
     return configs
 
@@ -1647,11 +1655,16 @@ if __name__ == "__main__":
             if bot.adopt_existing():
                 print(f"  [{ecosystems[eco_name]['label']}] {bot.config['label']}: Adopted (pid {bot.pid})")
 
-    # Auto-start any bots that weren't adopted
+    # Auto-start any bots that weren't adopted, EXCEPT those opted out via
+    # "autostart": false in ecosystems.json — see build_bot_configs.
     print("Starting remaining bots...")
     for eco_name, eco_bots in bots.items():
         for role, bot in eco_bots.items():
             if bot.status == "running":
+                continue
+            if not bot.config.get("autostart", True):
+                print(f"  [{ecosystems[eco_name]['label']}] {bot.config['label']}: "
+                      f"SKIPPED — autostart:false (stopped on purpose; start it from the dashboard if wanted)")
                 continue
             ok, msg = bot.start()
             print(f"  [{ecosystems[eco_name]['label']}] {bot.config['label']}: {msg}")
