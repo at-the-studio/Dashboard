@@ -1396,6 +1396,20 @@ def stream_data():
             except Exception:
                 pass
             pending_thought = None   # consumed (or discarded if STREAM failed to parse)
+        elif line.startswith("[CRAFT]"):
+            # Lyric-craft verdict. Unlike [THINKING] this attaches BACKWARD: the check is
+            # fire-and-forget AFTER the message is sent, so it always lands after its own
+            # [STREAM] line. Match on channel id to the most recent entry from that channel
+            # so an interleaved send in another channel can't steal it. (2026-08-10)
+            try:
+                craft = json.loads(line[len("[CRAFT]"):].strip())
+            except Exception:
+                craft = None
+            if craft:
+                for prev in reversed(entries):
+                    if str(prev.get("cid") or "") == str(craft.get("cid") or ""):
+                        prev["craft"] = craft
+                        break
     return jsonify({"bot": bot_name, "entries": entries[-200:],   # cap to last 200 for browser sanity
                     "count": len(entries)})
 
@@ -1424,6 +1438,13 @@ _STREAM_HTML = """<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
   .thought{margin:8px 0 12px;padding:10px 12px;background:#181d2a;border-left:3px solid #33d6d6;
            border-radius:0 6px 6px 0;font-size:.85rem;color:#9ad9d9;white-space:pre-wrap;line-height:1.5}
   .thought-label{display:inline-block;font-size:.7rem;color:#33d6d6;font-weight:600;letter-spacing:.5px;margin-bottom:4px}
+  .craft{margin:8px 0 12px;padding:10px 12px;background:#241a1f;border-left:3px solid #FF8551;
+         border-radius:0 6px 6px 0;font-size:.85rem;color:#f0c4ae;white-space:pre-wrap;line-height:1.5}
+  .craft.pass{background:#1a2420;border-left-color:#4ade80;color:#a7e8c4}
+  .craft-label{display:inline-block;font-size:.7rem;font-weight:600;letter-spacing:.5px;margin-bottom:4px}
+  .craft-find{margin:5px 0 0 0;padding-left:10px;border-left:2px solid #55344a}
+  .craft-line{color:#ffd9c7;font-style:italic}
+  .craft-rule{color:#FF8551;font-size:.72rem;font-weight:600;letter-spacing:.4px}
   .msg{white-space:pre-wrap;color:#e6e6f0;font-size:.95rem}
   .spoiler{background:#444;color:#444;border-radius:3px;padding:0 4px;cursor:pointer;transition:color .2s}
   .spoiler.revealed{color:#e6e6f0;background:#2a2a45}
@@ -1434,6 +1455,7 @@ _STREAM_HTML = """<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
   <h1>🧠 Lang Stream</h1>
   <select id="bot"><option value="lang">Lang</option><option value="salina">Salina</option><option value="sydney">Sydney</option></select>
   <label><input id="thoughts" type="checkbox" checked> show thoughts</label>
+  <label><input id="craft" type="checkbox" checked> show craft checks</label>
   <label><input id="autoscroll" type="checkbox" checked> auto-scroll</label>
   <span id="stats">loading…</span>
 </div>
@@ -1457,6 +1479,7 @@ function renderMsg(text){
 function render(entries){
   const feed = document.getElementById('feed');
   const showThoughts = document.getElementById('thoughts').checked;
+  const showCraft = document.getElementById('craft').checked;
   if(!entries.length){ feed.innerHTML = '<div id="empty">waiting for activity…</div>'; return; }
   feed.innerHTML = entries.map(e => {
     const meta = `<div class="meta">
@@ -1473,8 +1496,22 @@ function render(entries){
         <div class="thought-label">🧠 NATIVE GEMINI THINKING · ${e.thought.tokens} tokens</div>
         ${e.thought.text.replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}
       </div>` : '';
+    const esc = t => (t||'').replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+    let craft = '';
+    if (showCraft && e.craft) {
+      const c = e.craft, ok = c.verdict === 'pass';
+      const finds = (c.findings||[]).map(f => `
+        <div class="craft-find"><span class="craft-rule">${esc(f.rule)}</span><br>
+        <span class="craft-line">&ldquo;${esc(f.line)}&rdquo;</span>${f.why ? ' &mdash; '+esc(f.why) : ''}</div>`).join('');
+      const dropped = c.ungrounded_dropped ? ` &middot; ${c.ungrounded_dropped} ungrounded dropped` : '';
+      craft = `<div class="craft ${ok ? 'pass' : ''}">
+        <div class="craft-label" style="color:${ok ? '#4ade80' : '#FF8551'}">
+          ${ok ? '\u2713 CRAFT CHECK \u00b7 PASS' : '\u2691 CRAFT CHECK \u00b7 ' + (c.findings||[]).length + ' FINDING(S)'}
+          \u00b7 ${esc(c.model)} via ${esc(c.provider)}${c.acted ? ' \u00b7 REWRITTEN' : ' \u00b7 observe-only'}${dropped}
+        </div>${finds}</div>`;
+    }
     const msg = `<div class="msg">${renderMsg(e.msg||'')}</div>`;
-    return `<div class="entry">${meta}${thought}${msg}</div>`;
+    return `<div class="entry">${meta}${thought}${msg}${craft}</div>`;
   }).join('');
 }
 async function tick(){
