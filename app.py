@@ -1414,124 +1414,110 @@ def stream_data():
                     "count": len(entries)})
 
 
+
+@app.route("/api/state-data")
+def api_state_data():
+    """State-evaluation timeline for the /lang-stream page (repurposed 2026-09-01 —
+    Myra never used the convo/thought stream, and state events were getting lost in
+    the console). Reads the bot's state_samples.jsonl directly: every evaluator
+    verdict with its cause, plus 'injected' log lines from the live console."""
+    bot_name = request.args.get("bot", "lang")
+    if bot_name not in bots or "main" not in bots[bot_name]:
+        return jsonify({"error": "Unknown bot", "entries": []})
+    base = bots[bot_name]["main"].config.get("cwd", "")
+    entries = []
+    try:
+        path = os.path.join(base, "state_samples.jsonl")
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            lines = f.readlines()[-600:]
+        for ln in lines:
+            ln = ln.strip()
+            if not ln:
+                continue
+            try:
+                d = json.loads(ln)
+            except Exception:
+                continue
+            entries.append({
+                "ts": d.get("ts", ""), "ch": d.get("ch", ""), "uid": d.get("uid", ""),
+                "applied": d.get("applied") or {}, "discarded": d.get("discarded"),
+                "cause": (d.get("cause") or "")[:400], "state": d.get("state") or {},
+            })
+    except Exception as e:
+        return jsonify({"error": str(e), "entries": []})
+    # live injections from the console deque (the 🌡️ lines only exist in LIVE mode)
+    injections = []
+    for raw in bots[bot_name]["main"].get_log():
+        if "State injected for" in raw:
+            injections.append(raw.strip()[-220:])
+    return jsonify({"entries": entries, "injections": injections[-40:]})
+
 @app.route("/lang-stream")
 def lang_stream_page():
     return Response(_STREAM_HTML, mimetype="text/html")
 
 
 _STREAM_HTML = """<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Lang Stream</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Lang — State Log</title>
 <style>
-  html,body{margin:0;background:#0f0f1e;color:#e6e6f0;font-family:system-ui,Segoe UI,sans-serif}
-  #bar{position:sticky;top:0;display:flex;align-items:center;gap:12px;padding:12px 18px;
-       background:#15152a;border-bottom:1px solid #2d2d5e;z-index:10}
-  #bar h1{font-size:1rem;margin:0;color:#c084fc}
-  #bar select,#bar label{font-size:.8rem;color:#9a9ac0}
-  #bar select{background:#1e1e3a;color:#e6e6f0;border:1px solid #34346a;border-radius:6px;padding:4px 8px}
-  #stats{margin-left:auto;font-size:.78rem;color:#9a9ac0}
-  #feed{max-width:880px;margin:18px auto;padding:0 18px 80px}
-  .entry{margin:18px 0;padding:14px 16px;background:#15152a;border:1px solid #2d2d5e;border-radius:10px;line-height:1.55}
-  .meta{font-size:.78rem;color:#9a9ac0;margin-bottom:8px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-  .meta .to{color:#FFD54A;font-weight:600}
-  .meta .ch{color:#7fa6ff}
-  .meta .uid{color:#555;font-family:ui-monospace,monospace;font-size:.7rem}
-  .thought{margin:8px 0 12px;padding:10px 12px;background:#181d2a;border-left:3px solid #33d6d6;
-           border-radius:0 6px 6px 0;font-size:.85rem;color:#9ad9d9;white-space:pre-wrap;line-height:1.5}
-  .thought-label{display:inline-block;font-size:.7rem;color:#33d6d6;font-weight:600;letter-spacing:.5px;margin-bottom:4px}
-  .craft{margin:8px 0 12px;padding:10px 12px;background:#241a1f;border-left:3px solid #FF8551;
-         border-radius:0 6px 6px 0;font-size:.85rem;color:#f0c4ae;white-space:pre-wrap;line-height:1.5}
-  .craft.pass{background:#1a2420;border-left-color:#4ade80;color:#a7e8c4}
-  .craft-label{display:inline-block;font-size:.7rem;font-weight:600;letter-spacing:.5px;margin-bottom:4px}
-  .craft-find{margin:5px 0 0 0;padding-left:10px;border-left:2px solid #55344a}
-  .craft-line{color:#ffd9c7;font-style:italic}
-  .craft-rule{color:#FF8551;font-size:.72rem;font-weight:600;letter-spacing:.4px}
-  .msg{white-space:pre-wrap;color:#e6e6f0;font-size:.95rem}
-  .spoiler{background:#444;color:#444;border-radius:3px;padding:0 4px;cursor:pointer;transition:color .2s}
-  .spoiler.revealed{color:#e6e6f0;background:#2a2a45}
-  .subtext{color:#9a9ac0;font-size:.82rem}
-  #empty{text-align:center;color:#555;padding:60px 20px}
+  html,body{margin:0;background:#120a1f;color:#e6e6f0;font-family:system-ui,Segoe UI,sans-serif}
+  #bar{position:sticky;top:0;background:#1a1130;padding:10px 16px;display:flex;gap:16px;align-items:center;flex-wrap:wrap;border-bottom:1px solid #2c2050}
+  .dial{display:flex;flex-direction:column;min-width:110px}
+  .dial .lbl{font-size:.68rem;color:#9a9ac0;letter-spacing:.5px}
+  .dial .val{font-size:1.15rem;font-weight:600}
+  .dial .band{height:5px;border-radius:3px;background:#2c2050;position:relative;margin-top:3px}
+  .dial .band i{position:absolute;top:-2px;width:9px;height:9px;border-radius:50%;background:#FFD54A}
+  .dial.ok .val{color:#4ade80}.dial.out .val{color:#FF8551}
+  label{font-size:.8rem;color:#9a9ac0}
+  #list{max-width:980px;margin:0 auto;padding:14px}
+  .row{padding:9px 12px;margin:7px 0;background:#181026;border-left:3px solid #33d6d6;border-radius:0 6px 6px 0}
+  .row.discard{border-left-color:#555;opacity:.55}
+  .row.inject{border-left-color:#FFD54A;background:#221a10}
+  .row.hold{border-left-color:#2c2050;opacity:.45}
+  .meta{font-size:.72rem;color:#9a9ac0;display:flex;gap:12px;flex-wrap:wrap;margin-bottom:3px}
+  .mv{font-weight:600;font-size:.8rem;padding:1px 7px;border-radius:9px;margin-right:5px}
+  .mv.up{background:#3a1f1f;color:#ff9c7a}.mv.down{background:#173225;color:#7ae0a8}
+  .cause{font-size:.88rem;color:#d8d8ea;line-height:1.45}
+  #empty{text-align:center;color:#555;padding:60px}
 </style></head><body>
 <div id="bar">
-  <h1>🧠 Lang Stream</h1>
-  <select id="bot"><option value="lang">Lang</option><option value="salina">Salina</option><option value="sydney">Sydney</option></select>
-  <label><input id="thoughts" type="checkbox" checked> show thoughts</label>
-  <label><input id="craft" type="checkbox" checked> show craft checks</label>
-  <label><input id="autoscroll" type="checkbox" checked> auto-scroll</label>
-  <span id="stats">loading…</span>
+  <b style="color:#FFD54A">🌡️ Lang — State Log</b>
+  <div class="dial" id="d_stress"><span class="lbl">CHARGE (stress)</span><span class="val">—</span><div class="band"><i></i></div></div>
+  <div class="dial" id="d_inhibition"><span class="lbl">GUARD (inhibition)</span><span class="val">—</span><div class="band"><i></i></div></div>
+  <div class="dial" id="d_coherence"><span class="lbl">COHERENCE</span><span class="val">—</span><div class="band"><i></i></div></div>
+  <label><input id="holds" type="checkbox"> show holds</label>
+  <label><input id="discards" type="checkbox" checked> show discards</label>
+  <span id="mode" style="font-size:.72rem;color:#9a9ac0"></span>
 </div>
-<div id="feed"><div id="empty">waiting for activity…</div></div>
+<div id="list"><div id="empty">loading…</div></div>
 <script>
-let lastCount = 0;
-function qbot(){ const u=new URLSearchParams(location.search); return u.get('bot')||'lang'; }
-// Render Discord-style markdown subset: ||spoiler||, line-leading "-# " as subtext.
-function renderMsg(text){
-  if(!text) return '';
-  const esc = s => s.replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
-  return text.split('\\n').map(line=>{
-    let isSub = false;
-    if(line.startsWith('-# ')){ isSub = true; line = line.slice(3); }
-    let html = esc(line).replace(/\\|\\|([^|]+)\\|\\|/g,
-      (_, inner) => `<span class="spoiler" onclick="this.classList.toggle('revealed')">${inner}</span>`);
-    if(isSub) html = `<span class="subtext">${html}</span>`;
-    return html;
-  }).join('<br>');
-}
-function render(entries){
-  const feed = document.getElementById('feed');
-  const showThoughts = document.getElementById('thoughts').checked;
-  const showCraft = document.getElementById('craft').checked;
-  if(!entries.length){ feed.innerHTML = '<div id="empty">waiting for activity…</div>'; return; }
-  feed.innerHTML = entries.map(e => {
-    const meta = `<div class="meta">
-        <span>${e.ts||''}</span>
-        <span>Lang →</span>
-        <span class="to">${e.to||'?'}</span>
-        <span>in</span>
-        <span class="ch">#${e.channel||'?'}</span>
-        ${e.uid ? `<span class="uid">uid ${e.uid}</span>` : ''}
-        ${e.cid ? `<span class="uid">cid ${e.cid}</span>` : ''}
-      </div>`;
-    const thought = (showThoughts && e.thought) ? `
-      <div class="thought">
-        <div class="thought-label">🧠 NATIVE GEMINI THINKING · ${e.thought.tokens} tokens</div>
-        ${e.thought.text.replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}
-      </div>` : '';
-    const esc = t => (t||'').replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
-    let craft = '';
-    if (showCraft && e.craft) {
-      const c = e.craft, ok = c.verdict === 'pass';
-      const finds = (c.findings||[]).map(f => `
-        <div class="craft-find"><span class="craft-rule">${esc(f.rule)}</span><br>
-        <span class="craft-line">&ldquo;${esc(f.line)}&rdquo;</span>${f.why ? ' &mdash; '+esc(f.why) : ''}</div>`).join('');
-      const dropped = c.ungrounded_dropped ? ` &middot; ${c.ungrounded_dropped} ungrounded dropped` : '';
-      craft = `<div class="craft ${ok ? 'pass' : ''}">
-        <div class="craft-label" style="color:${ok ? '#4ade80' : '#FF8551'}">
-          ${ok ? '\u2713 CRAFT CHECK \u00b7 PASS' : '\u2691 CRAFT CHECK \u00b7 ' + (c.findings||[]).length + ' FINDING(S)'}
-          \u00b7 ${esc(c.model)} via ${esc(c.provider)}${c.acted ? ' \u00b7 REWRITTEN' : ' \u00b7 observe-only'}${dropped}
-        </div>${finds}</div>`;
-    }
-    const msg = `<div class="msg">${renderMsg(e.msg||'')}</div>`;
-    return `<div class="entry">${meta}${thought}${msg}${craft}</div>`;
-  }).join('');
-}
+const BANDS={stress:[0.10,0.50],inhibition:[0.35,0.80],coherence:[0.80,0.95]};
+function dial(id,v){const el=document.getElementById('d_'+id);if(v==null)return;
+  const [lo,hi]=BANDS[id];el.className='dial '+((v>=lo&&v<=hi)?'ok':'out');
+  el.querySelector('.val').textContent=v.toFixed(2);
+  el.querySelector('.band i').style.left=Math.min(97,Math.max(0,v*100))+'%';}
+function esc(t){return (t||'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));}
 async function tick(){
-  const bot = qbot(); document.getElementById('bot').value = bot;
-  try {
-    const r = await fetch('/api/stream-data?bot='+bot);
-    const data = await r.json();
-    document.getElementById('stats').textContent =
-      (data.count||0) + ' total · ' + (data.entries||[]).length + ' shown';
-    const grew = (data.count||0) > lastCount;
-    lastCount = data.count||0;
-    render(data.entries||[]);
-    if(grew && document.getElementById('autoscroll').checked){
-      window.scrollTo({top: document.body.scrollHeight, behavior: 'smooth'});
-    }
-  } catch(e){ document.getElementById('stats').textContent = 'fetch err: '+e; }
+  const showH=document.getElementById('holds').checked, showD=document.getElementById('discards').checked;
+  let data; try{ data=await (await fetch('/api/state-data?bot=lang')).json(); }catch(e){ return; }
+  const es=data.entries||[];
+  if(es.length){ const st=es[es.length-1].state||{}; dial('stress',st.stress); dial('inhibition',st.inhibition); dial('coherence',st.coherence); }
+  document.getElementById('mode').textContent=(data.injections||[]).length+' live injection(s) in recent console';
+  const rows=[];
+  (data.injections||[]).slice().reverse().forEach(t=>rows.push(`<div class="row inject"><div class="meta">LIVE INJECTION</div><div class="cause">${esc(t)}</div></div>`));
+  es.slice().reverse().forEach(e=>{
+    const ap=e.applied||{}, moved=Object.keys(ap).length>0;
+    if(e.discarded && !showD) return;
+    if(!moved && !e.discarded && !showH) return;
+    const cls=e.discarded?'row discard':(moved?'row':'row hold');
+    const badges=Object.entries(ap).map(([k,v])=>`<span class="mv ${v>0?'up':'down'}">${k} ${v>0?'+':''}${v}</span>`).join('')
+      || (e.discarded?`<span class="mv" style="background:#333;color:#999">discarded: ${esc(e.discarded)}</span>`:'<span class="mv" style="background:#241d3a;color:#777">hold</span>');
+    rows.push(`<div class="${cls}"><div class="meta"><span>${esc((e.ts||'').replace('T',' ').slice(0,16))}</span><span>ch ${esc(e.ch)}</span></div>${badges}${e.cause?`<div class="cause">${esc(e.cause)}</div>`:''}</div>`);
+  });
+  document.getElementById('list').innerHTML=rows.join('')||'<div id="empty">nothing yet</div>';
 }
-document.getElementById('bot').addEventListener('change', e => location.search = '?bot='+e.target.value);
-document.getElementById('thoughts').addEventListener('change', tick);
-tick(); setInterval(tick, 2500);   // poll every 2.5s
+document.getElementById('holds').onchange=tick; document.getElementById('discards').onchange=tick;
+tick(); setInterval(tick,15000);
 </script></body></html>"""
 
 
