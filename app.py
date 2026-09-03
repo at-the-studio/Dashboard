@@ -7,6 +7,7 @@ import threading
 import collections
 import psutil
 import json
+from datetime import datetime, timedelta  # /api/state-data time window
 import mysql.connector  # for the memory-graph viewer (reads each bot's memory DB)
 import re  # people-hub matching in the memory graph
 from flask import Flask, jsonify, request, render_template, Response, session, redirect
@@ -1425,11 +1426,18 @@ def api_state_data():
     if bot_name not in bots or "main" not in bots[bot_name]:
         return jsonify({"error": "Unknown bot", "entries": []})
     base = bots[bot_name]["main"].config.get("cwd", "")
+    # 2026-09-02: time-bounded, not "last 600 lines". 600 lines reached back two weeks and
+    # Myra was reading Aug-18 verdicts as today's. Default 72h; ?hours= up to 60 days.
+    try:
+        hours = max(1, min(int(request.args.get("hours", 72)), 24 * 60))
+    except Exception:
+        hours = 72
+    cutoff = (datetime.now() - timedelta(hours=hours)).isoformat()
     entries = []
     try:
         path = os.path.join(base, "state_samples.jsonl")
         with open(path, "r", encoding="utf-8", errors="replace") as f:
-            lines = f.readlines()[-600:]
+            lines = f.readlines()
         for ln in lines:
             ln = ln.strip()
             if not ln:
@@ -1438,11 +1446,17 @@ def api_state_data():
                 d = json.loads(ln)
             except Exception:
                 continue
+            if (d.get("ts") or "") < cutoff:
+                continue
             entries.append({
                 "ts": d.get("ts", ""), "ch": d.get("ch", ""), "uid": d.get("uid", ""),
+                # "partial" is decided by the bot against its own STATE_EVAL_EVERY — the
+                # dashboard must not hardcode a window size it doesn't own.
+                "n": d.get("n"), "partial": bool(d.get("partial")),
                 "applied": d.get("applied") or {}, "discarded": d.get("discarded"),
                 "cause": (d.get("cause") or "")[:400], "state": d.get("state") or {},
             })
+        entries = entries[-2000:]
     except Exception as e:
         return jsonify({"error": str(e), "entries": []})
     # live injections from the console deque (the 🌡️ lines only exist in LIVE mode)
@@ -1450,7 +1464,11 @@ def api_state_data():
     for raw in bots[bot_name]["main"].get_log():
         if "State injected for" in raw:
             injections.append(raw.strip()[-220:])
-    return jsonify({"entries": entries, "injections": injections[-40:]})
+    # "today" from the SAME clock that stamps ts (bot + dashboard share this laptop).
+    # The JS must not compute it: toISOString() is UTC, which is tomorrow every evening
+    # after 17:00 PDT, so the TODAY marker silently vanished for ~7h a day.
+    return jsonify({"entries": entries, "injections": injections[-40:],
+                    "today": datetime.now().strftime("%Y-%m-%d")})
 
 @app.route("/lang-stream")
 def lang_stream_page():
@@ -1479,6 +1497,8 @@ _STREAM_HTML = """<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
   .mv.up{background:#3a1f1f;color:#ff9c7a}.mv.down{background:#173225;color:#7ae0a8}
   .cause{font-size:.88rem;color:#d8d8ea;line-height:1.45}
   #empty{text-align:center;color:#555;padding:60px}
+  .day{margin:18px 0 6px;padding:4px 0;color:#FFD54A;font-size:.8rem;font-weight:600;letter-spacing:.6px;border-bottom:1px solid #2c2050}
+  select{background:#1a1130;color:#e6e6f0;border:1px solid #2c2050;border-radius:4px;padding:2px 6px;font-size:.8rem}
 </style></head><body>
 <div id="bar">
   <b style="color:#FFD54A">🌡️ Lang — State Log</b>
@@ -1487,6 +1507,7 @@ _STREAM_HTML = """<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
   <div class="dial" id="d_coherence"><span class="lbl">COHERENCE</span><span class="val">—</span><div class="band"><i></i></div></div>
   <label><input id="holds" type="checkbox"> show holds</label>
   <label><input id="discards" type="checkbox" checked> show discards</label>
+  <label>range <select id="range"><option value="24">24 h</option><option value="72" selected>3 days</option><option value="168">7 days</option><option value="720">30 days</option></select></label>
   <span id="mode" style="font-size:.72rem;color:#9a9ac0"></span>
 </div>
 <div id="list"><div id="empty">loading…</div></div>
@@ -1499,24 +1520,31 @@ function dial(id,v){const el=document.getElementById('d_'+id);if(v==null)return;
 function esc(t){return (t||'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));}
 async function tick(){
   const showH=document.getElementById('holds').checked, showD=document.getElementById('discards').checked;
-  let data; try{ data=await (await fetch('/api/state-data?bot=lang')).json(); }catch(e){ return; }
+  const hours=document.getElementById('range').value;
+  let data; try{ data=await (await fetch('/api/state-data?bot=lang&hours='+hours)).json(); }catch(e){ return; }
   const es=data.entries||[];
   if(es.length){ const st=es[es.length-1].state||{}; dial('stress',st.stress); dial('inhibition',st.inhibition); dial('coherence',st.coherence); }
-  document.getElementById('mode').textContent=(data.injections||[]).length+' live injection(s) in recent console';
+  document.getElementById('mode').textContent=es.length+' evaluation(s) in range · '+(data.injections||[]).length+' live injection(s) in recent console';
   const rows=[];
   (data.injections||[]).slice().reverse().forEach(t=>rows.push(`<div class="row inject"><div class="meta">LIVE INJECTION</div><div class="cause">${esc(t)}</div></div>`));
+  const DAYS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat']; let lastDay=null;
+  const today=data.today||'';
   es.slice().reverse().forEach(e=>{
     const ap=e.applied||{}, moved=Object.keys(ap).length>0;
     if(e.discarded && !showD) return;
     if(!moved && !e.discarded && !showH) return;
+    const day=(e.ts||'').slice(0,10);
+    if(day && day!==lastDay){ lastDay=day; const d=new Date(day+'T12:00:00');
+      rows.push(`<div class="day">${day===today?'TODAY · ':''}${DAYS[d.getDay()]} ${day}</div>`); }
     const cls=e.discarded?'row discard':(moved?'row':'row hold');
     const badges=Object.entries(ap).map(([k,v])=>`<span class="mv ${v>0?'up':'down'}">${k} ${v>0?'+':''}${v}</span>`).join('')
       || (e.discarded?`<span class="mv" style="background:#333;color:#999">discarded: ${esc(e.discarded)}</span>`:'<span class="mv" style="background:#241d3a;color:#777">hold</span>');
-    rows.push(`<div class="${cls}"><div class="meta"><span>${esc((e.ts||'').replace('T',' ').slice(0,16))}</span><span>ch ${esc(e.ch)}</span></div>${badges}${e.cause?`<div class="cause">${esc(e.cause)}</div>`:''}</div>`);
+    const n=e.partial?`<span>partial window (${e.n})</span>`:'';
+    rows.push(`<div class="${cls}"><div class="meta"><span>${esc((e.ts||'').replace('T',' ').slice(11,16))}</span><span>ch ${esc(e.ch)}</span>${n}</div>${badges}${e.cause?`<div class="cause">${esc(e.cause)}</div>`:''}</div>`);
   });
-  document.getElementById('list').innerHTML=rows.join('')||'<div id="empty">nothing yet</div>';
+  document.getElementById('list').innerHTML=rows.join('')||'<div id="empty">nothing in this range</div>';
 }
-document.getElementById('holds').onchange=tick; document.getElementById('discards').onchange=tick;
+document.getElementById('holds').onchange=tick; document.getElementById('discards').onchange=tick; document.getElementById('range').onchange=tick;
 tick(); setInterval(tick,15000);
 </script></body></html>"""
 
