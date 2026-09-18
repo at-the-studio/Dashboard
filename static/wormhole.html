@@ -51,6 +51,14 @@
   .send-btn:hover{background:var(--primary-hover)}
   .send-btn:disabled{opacity:.5;cursor:default}
   .err{color:var(--danger);font-size:.82rem;padding:0 16px}
+  .icon-btn{background:var(--bg-input);color:var(--text-secondary);border:none;border-radius:8px;width:44px;
+    cursor:pointer;font-size:1.25rem;display:flex;align-items:center;justify-content:center}
+  .icon-btn:hover{color:var(--text-primary)}
+  #chips{display:flex;flex-wrap:wrap;gap:6px;padding:0 16px}
+  .chip{background:var(--bg-secondary);border:1px solid var(--border-color);border-radius:14px;padding:3px 10px;
+    font-size:.8rem;color:var(--text-secondary)}
+  .chip b{cursor:pointer;margin-left:6px;color:var(--text-muted)}
+  #count{font-size:.72rem;color:var(--text-muted);padding:0 16px;height:14px}
   .empty{color:var(--text-muted);text-align:center;margin-top:30vh}
 </style>
 </head>
@@ -67,8 +75,12 @@
   <div class="messages-container" id="messages"><div class="empty">Loading…</div></div>
   <div class="typing" id="typing"></div>
   <div class="err" id="err"></div>
+  <div id="chips"></div>
+  <div id="count"></div>
   <div class="message-input-container">
-    <textarea id="input" rows="1" maxlength="2000" placeholder="Message Lang…"></textarea>
+    <button id="attach" class="icon-btn" title="Attach files">📎</button>
+    <input id="file" type="file" multiple hidden>
+    <textarea id="input" rows="1" placeholder="Message Lang…"></textarea>
     <button id="send" class="send-btn" title="Send">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M22 2L11 13" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M22 2L15 22L11 13L2 9L22 2Z" fill="currentColor"/></svg>
     </button>
@@ -79,6 +91,21 @@ const box = document.getElementById('messages'), input = document.getElementById
       sendBtn = document.getElementById('send'), errEl = document.getElementById('err'),
       typingEl = document.getElementById('typing');
 let lastId = '', lastWho = '', loaded = false, sending = false;
+let pending = [];   // {name, data(base64), size}
+const chips = document.getElementById('chips'), countEl = document.getElementById('count');
+function drawChips(){
+  chips.innerHTML = pending.map((f,i)=>`<span class="chip">📄 ${esc(f.name)} (${Math.ceil(f.size/1024)}KB)<b onclick="pending.splice(${i},1);drawChips()">✕</b></span>`).join('');
+}
+function readFile(f){ return new Promise((res,rej)=>{ const r = new FileReader();
+  r.onload = ()=>res({name:f.name, data:r.result.split(',')[1], size:f.size}); r.onerror = rej; r.readAsDataURL(f); }); }
+document.getElementById('attach').onclick = ()=>document.getElementById('file').click();
+document.getElementById('file').onchange = async e=>{
+  for (const f of e.target.files) {
+    if (f.size > 10*1024*1024) { errEl.textContent = f.name + ' is over 10MB'; continue; }
+    pending.push(await readFile(f));
+  }
+  e.target.value = ''; drawChips();
+};
 
 function esc(s){return s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
 // Discord-ish rendering: -# subtext, ||spoilers||, **bold**, *italic*, links, custom emoji, mentions.
@@ -131,21 +158,22 @@ async function poll(){
 }
 async function send(){
   const text = input.value.trim();
-  if (!text || sending) return;
+  if ((!text && !pending.length) || sending) return;
   sending = true; sendBtn.disabled = true; errEl.textContent = '';
   try{
-    const r = await fetch('/api/wormhole/send', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({text})});
+    const r = await fetch('/api/wormhole/send', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({text, files: pending.map(f=>({name:f.name, data:f.data}))})});
     if (r.redirected) { location.href = '/login'; return; }
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
-    input.value = ''; input.style.height = '';
+    input.value = ''; input.style.height = ''; pending = []; drawChips(); countEl.textContent = '';
     await poll(); box.scrollTop = box.scrollHeight;
   }catch(e){ errEl.textContent = 'Didn\'t send: ' + e.message; }
   finally{ sending = false; sendBtn.disabled = false; input.focus(); }
 }
 sendBtn.onclick = send;
 input.addEventListener('keydown', e=>{ if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); send(); } });
-input.addEventListener('input', ()=>{ input.style.height='auto'; input.style.height = Math.min(input.scrollHeight,160)+'px'; });
+input.addEventListener('input', ()=>{ input.style.height='auto'; input.style.height = Math.min(input.scrollHeight,160)+'px';
+  countEl.textContent = input.value.length > 2000 ? input.value.length.toLocaleString() + ' characters — will send as message.txt, like Discord does' : ''; });
 poll(); setInterval(poll, 2000);
 </script>
 </body>

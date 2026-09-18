@@ -1516,7 +1516,10 @@ def wormhole_messages():
 @app.route("/api/wormhole/send", methods=["POST"])
 def wormhole_send():
     data = request.get_json(silent=True) or {}
-    return _wormhole_call("/web_chat/send", payload={"text": str(data.get("text", ""))[:2000]})
+    files = [{"name": str(f.get("name", "file.txt")), "data": str(f.get("data", ""))}
+             for f in (data.get("files") or [])[:10] if isinstance(f, dict)]
+    # Long text is fine: Lang turns anything over 2000 characters into message.txt, like Discord does.
+    return _wormhole_call("/web_chat/send", payload={"text": str(data.get("text", ""))[:500000], "files": files})
 
 @app.route("/lang-stream")
 def lang_stream_page():
