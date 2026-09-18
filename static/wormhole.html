@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<!-- 🌀 Wormhole — talk to Lang without opening Discord (2026-09-18, Myra).
+     Messages post into Discord under her own name; Lang answers there as usual; this page mirrors
+     that channel. Styling borrowed from her Feb-2026 Wormhole project. -->
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>🌀 Wormhole — Lang</title>
+<style>
+  :root{
+    --primary:#5865F2;--primary-hover:#4752C4;--danger:#ED4245;
+    --bg-primary:#36393F;--bg-secondary:#2F3136;--bg-tertiary:#202225;--bg-input:#40444B;
+    --text-primary:#DCDDDE;--text-secondary:#B9BBBE;--text-muted:#72767D;--text-link:#00AFF4;
+    --border-color:#202225;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg-primary);color:var(--text-primary);
+    font-family:'Segoe UI',Tahoma,Geneva,Verdana,sans-serif}
+  .chat-container{display:flex;flex-direction:column;height:100vh;height:100dvh;max-width:900px;margin:0 auto}
+  .chat-header{display:flex;align-items:center;gap:12px;padding:12px 16px;background:var(--bg-secondary);
+    border-bottom:1px solid var(--border-color);box-shadow:0 1px 3px rgba(0,0,0,.2)}
+  .avatar{width:40px;height:40px;border-radius:50%;background:var(--bg-tertiary);object-fit:cover;flex:none}
+  .chat-header h3{margin:0;font-size:1.05rem}
+  .status-badge{font-size:.78rem;color:var(--text-muted)}
+  .conn{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:.8rem;color:var(--text-secondary)}
+  .dot{width:9px;height:9px;border-radius:50%;background:#3BA55D}
+  .dot.off{background:var(--danger)}
+  .messages-container{flex:1;overflow-y:auto;padding:12px 16px}
+  .msg{display:flex;gap:12px;padding:6px 0}
+  .msg.cont{padding-top:0}
+  .msg.cont .avatar{visibility:hidden;height:0}
+  .body{min-width:0;flex:1}
+  .who{font-weight:600;font-size:.95rem}
+  .who.lang{color:#9fb3ff}.who.myra{color:#f5a3c7}
+  .ts{color:var(--text-muted);font-size:.72rem;margin-left:8px;font-weight:400}
+  .text{white-space:pre-wrap;word-wrap:break-word;line-height:1.42;font-size:.96rem}
+  .sub{color:var(--text-muted);font-size:.8rem}
+  .spoiler{background:#202225;color:transparent;border-radius:3px;cursor:pointer;padding:0 2px}
+  .spoiler.shown{background:#2b2d31;color:inherit;cursor:auto}
+  .text a{color:var(--text-link)}
+  .text img.emoji{width:22px;height:22px;vertical-align:-5px}
+  .att img{max-width:min(360px,100%);border-radius:6px;margin-top:6px;display:block}
+  .typing{height:22px;padding:0 16px;font-size:.82rem;color:var(--text-secondary)}
+  .message-input-container{display:flex;gap:10px;padding:12px 16px calc(12px + env(safe-area-inset-bottom));
+    background:var(--bg-primary);border-top:1px solid var(--border-color)}
+  textarea{flex:1;resize:none;background:var(--bg-input);color:var(--text-primary);border:none;border-radius:8px;
+    padding:11px 14px;font:inherit;font-size:1rem;max-height:160px;outline:none}
+  .send-btn{background:var(--primary);color:#fff;border:none;border-radius:8px;width:48px;cursor:pointer;
+    display:flex;align-items:center;justify-content:center}
+  .send-btn:hover{background:var(--primary-hover)}
+  .send-btn:disabled{opacity:.5;cursor:default}
+  .err{color:var(--danger);font-size:.82rem;padding:0 16px}
+  .empty{color:var(--text-muted);text-align:center;margin-top:30vh}
+</style>
+</head>
+<body>
+<div class="chat-container">
+  <div class="chat-header">
+    <img id="lang-avatar" class="avatar" alt="">
+    <div>
+      <h3>Lang Modelle</h3>
+      <span class="status-badge" id="channel-name">🌀 Wormhole</span>
+    </div>
+    <div class="conn"><span class="dot" id="dot"></span><span id="conn-text">Connected</span></div>
+  </div>
+  <div class="messages-container" id="messages"><div class="empty">Loading…</div></div>
+  <div class="typing" id="typing"></div>
+  <div class="err" id="err"></div>
+  <div class="message-input-container">
+    <textarea id="input" rows="1" maxlength="2000" placeholder="Message Lang…"></textarea>
+    <button id="send" class="send-btn" title="Send">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M22 2L11 13" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M22 2L15 22L11 13L2 9L22 2Z" fill="currentColor"/></svg>
+    </button>
+  </div>
+</div>
+<script>
+const box = document.getElementById('messages'), input = document.getElementById('input'),
+      sendBtn = document.getElementById('send'), errEl = document.getElementById('err'),
+      typingEl = document.getElementById('typing');
+let lastId = '', lastWho = '', loaded = false, sending = false;
+
+function esc(s){return s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+// Discord-ish rendering: -# subtext, ||spoilers||, **bold**, *italic*, links, custom emoji, mentions.
+function render(raw){
+  return raw.split('\n').map(line=>{
+    let sub = false;
+    if (line.startsWith('-# ')) { sub = true; line = line.slice(3); }
+    let h = esc(line)
+      .replace(/&lt;a?:(\w+):(\d+)&gt;/g,(m,n,id)=>`<img class="emoji" alt=":${n}:" src="https://cdn.discordapp.com/emojis/${id}.webp?size=48">`)
+      .replace(/&lt;@!?(\d+)&gt;/g,'@user')
+      .replace(/(https?:\/\/[^\s<]+)/g,'<a href="$1" target="_blank" rel="noopener">$1</a>')
+      .replace(/\*\*(.+?)\*\*/g,'<b>$1</b>')
+      .replace(/(^|[^*])\*(?!\s)(.+?)\*(?!\*)/g,'$1<i>$2</i>')
+      .replace(/\|\|(.+?)\|\|/g,'<span class="spoiler" onclick="this.classList.add(\'shown\')">$1</span>');
+    return sub ? `<span class="sub">${h}</span>` : h;
+  }).join('\n');
+}
+function fmtTime(iso){const d=new Date(iso);return d.toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});}
+function add(m){
+  if (!loaded) { box.innerHTML=''; loaded = true; }
+  const cont = m.who === lastWho && m.who !== 'other';
+  lastWho = m.who;
+  const el = document.createElement('div');
+  el.className = 'msg' + (cont ? ' cont' : '');
+  const atts = (m.attachments||[]).map(u=>/\.(png|jpe?g|gif|webp)(\?|$)/i.test(u)
+      ? `<img src="${esc(u)}" loading="lazy">` : `<a href="${esc(u)}" target="_blank">${esc(u.split('/').pop().split('?')[0])}</a>`).join('');
+  el.innerHTML = `<img class="avatar" src="${esc(m.avatar||'')}" alt="">
+    <div class="body">${cont?'':`<div class="who ${m.who}">${esc(m.name)}<span class="ts">${fmtTime(m.ts)}</span></div>`}
+    <div class="text">${render(m.content||'')}</div><div class="att">${atts}</div></div>`;
+  box.appendChild(el);
+  if (m.who === 'lang' && m.avatar) document.getElementById('lang-avatar').src = m.avatar;
+}
+async function poll(){
+  try{
+    const r = await fetch('/api/wormhole/messages' + (lastId ? '?after=' + lastId : ''), {cache:'no-store'});
+    if (r.redirected || r.status === 401) { location.href = '/login'; return; }
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.status);
+    const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
+    (d.messages||[]).forEach(m=>{ add(m); lastId = m.id; });
+    if (!loaded) { box.innerHTML = '<div class="empty">No messages yet — say hi.</div>'; loaded = true; }
+    if ((d.messages||[]).length && (nearBottom || d.messages.length > 5)) box.scrollTop = box.scrollHeight;
+    typingEl.textContent = d.typing ? 'Lang is typing…' : '';
+    if (d.channel) document.getElementById('channel-name').textContent = '🌀 #' + d.channel;
+    document.getElementById('dot').classList.remove('off'); document.getElementById('conn-text').textContent = 'Connected';
+    if (!sending) errEl.textContent = '';
+  }catch(e){
+    document.getElementById('dot').classList.add('off'); document.getElementById('conn-text').textContent = 'Reconnecting…';
+  }
+}
+async function send(){
+  const text = input.value.trim();
+  if (!text || sending) return;
+  sending = true; sendBtn.disabled = true; errEl.textContent = '';
+  try{
+    const r = await fetch('/api/wormhole/send', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({text})});
+    if (r.redirected) { location.href = '/login'; return; }
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+    input.value = ''; input.style.height = '';
+    await poll(); box.scrollTop = box.scrollHeight;
+  }catch(e){ errEl.textContent = 'Didn\'t send: ' + e.message; }
+  finally{ sending = false; sendBtn.disabled = false; input.focus(); }
+}
+sendBtn.onclick = send;
+input.addEventListener('keydown', e=>{ if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); send(); } });
+input.addEventListener('input', ()=>{ input.style.height='auto'; input.style.height = Math.min(input.scrollHeight,160)+'px'; });
+poll(); setInterval(poll, 2000);
+</script>
+</body>
+</html>

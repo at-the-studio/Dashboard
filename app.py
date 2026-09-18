@@ -1470,6 +1470,54 @@ def api_state_data():
     return jsonify({"entries": entries, "injections": injections[-40:],
                     "today": datetime.now().strftime("%Y-%m-%d")})
 
+# 🌀 Wormhole — Myra talks to Lang from here without opening Discord. Lang (127.0.0.1:WEB_CHAT_PORT)
+# posts her text into Discord under her name and answers there; this page mirrors that channel.
+# Protected by the dashboard login (require_login) + a shared secret read from Lang's .env.
+_LANG_ENV_PATH = "/home/lang/Downloads/LangFinal/Lang/.env"
+
+def _wormhole_cfg():
+    cfg = {"WEB_CHAT_SECRET": "", "WEB_CHAT_PORT": "8097"}
+    try:
+        with open(_LANG_ENV_PATH) as f:
+            for line in f:
+                k, _, v = line.strip().partition("=")
+                if k in cfg and v:
+                    cfg[k] = v.split("#", 1)[0].strip()
+    except Exception as e:
+        print(f"[WORMHOLE] couldn't read Lang .env: {e}")
+    return cfg
+
+def _wormhole_call(path, payload=None, query=""):
+    import urllib.request, urllib.error
+    cfg = _wormhole_cfg()
+    url = f"http://127.0.0.1:{cfg['WEB_CHAT_PORT']}{path}{query}"
+    data = json.dumps(payload).encode() if payload is not None else None
+    req = urllib.request.Request(url, data=data, headers={"X-Web-Chat-Secret": cfg["WEB_CHAT_SECRET"],
+                                                           "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return Response(r.read(), status=r.status, mimetype="application/json")
+    except urllib.error.HTTPError as e:
+        return Response(e.read(), status=e.code, mimetype="application/json")
+    except Exception as e:
+        return jsonify({"error": f"Lang isn't reachable ({type(e).__name__}) — is he running?"}), 502
+
+@app.route("/wormhole")
+def wormhole_page():
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "wormhole.html")
+    with open(path, encoding="utf-8") as f:
+        return Response(f.read(), mimetype="text/html")
+
+@app.route("/api/wormhole/messages")
+def wormhole_messages():
+    after = request.args.get("after", "")
+    return _wormhole_call("/web_chat/messages", query=f"?after={after}" if after.isdigit() else "")
+
+@app.route("/api/wormhole/send", methods=["POST"])
+def wormhole_send():
+    data = request.get_json(silent=True) or {}
+    return _wormhole_call("/web_chat/send", payload={"text": str(data.get("text", ""))[:2000]})
+
 @app.route("/lang-stream")
 def lang_stream_page():
     return Response(_STREAM_HTML, mimetype="text/html")
