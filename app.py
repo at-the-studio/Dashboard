@@ -91,12 +91,20 @@ def build_bot_configs(eco):
         files = {}
         for file_key, rel_path in bot_def.get("files", {}).items():
             files[file_key] = os.path.join(bot_cwd, rel_path)
+        # Per-BOT Python wins over the ecosystem's (2026-09-28). Lang's main bot needs venv_dpy
+        # (discord.py 2.7.1 + davey for voice) while his Gardener/Groundskeeper run on the system
+        # Python. The key was set per-bot in ecosystems.json but only the ecosystem-level one was
+        # read, so a dashboard restart put Lang on system discord.py 2.3.2 and every voice join
+        # failed with 4006. Relative paths resolve against the BOT's dir.
+        bot_python = bot_def.get("python")
+        if bot_python and not os.path.isabs(bot_python):
+            bot_python = os.path.join(bot_cwd, bot_python)
         configs[role] = {
             "label": bot_def["label"],
             "script": bot_def["script"],
             "cwd": bot_cwd,
             "files": files,
-            "python": eco_python,
+            "python": bot_python or eco_python,
             # Only bots that register a SIGUSR1 handler (the persona "main" bots —
             # Lang/Salina/Sydney) can be hot-reloaded. Gardener/Groundskeeper do NOT,
             # and SIGUSR1's OS default is to TERMINATE — so the Reload button must be
