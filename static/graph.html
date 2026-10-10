@@ -258,9 +258,16 @@ function physicsOpts() {
           maxVelocity: 60, minVelocity: 0.9, timestep: 0.45, adaptiveTimestep: true,
           stabilization: {enabled: true, iterations: 1000, updateInterval: 25, fit: true}};
 }
+// Laid-out positions are cached per bot (2026-10-10): the web went from ~1k to ~6k memories after the
+// recovery, and laying it out from scratch on every load took minutes. Now only memories the cache
+// hasn't seen get simulated; everything else lands where it was last time.
+const POS_KEY = () => 'graphPos:' + BOT;
+function loadPos() { try { return JSON.parse(localStorage.getItem(POS_KEY()) || '{}'); } catch (e) { return {}; } }
+function savePos() { try { if (net) localStorage.setItem(POS_KEY(), JSON.stringify(net.getPositions())); } catch (e) {} }
 function freeze() {
   clearTimeout(timers.freeze);
   if (net) net.setOptions({physics: {enabled: false}});
+  savePos();
   $('loading').style.display = 'none';
 }
 // Re-enable the simulation live so every slider move is visible as it happens, then settle.
@@ -383,9 +390,13 @@ async function load() {
 
   edgeRows = links.map((l, i) => ({id: i, l: l}));
   const hid = new Set();
+  const pos = loadPos();
+  let cached = 0;
   nodesDS = new vis.DataSet(allNodes.map(n => {
     const t = typeOf(n), h = nodeHidden(n); if (h) hid.add(n.id);
+    const p = pos[n.id]; if (p) cached++;
     return Object.assign({id: n.id, label: n.label, title: n.title, value: n.value, hidden: h, physics: !h,
+                          x: p ? p.x : undefined, y: p ? p.y : undefined,
                           shape: t === 'person' ? 'star' : (t === 'knowledge' ? 'square' : 'dot')}, visual(n));
   }));
   edgesDS = new vis.DataSet(edgeRows.map(r => {
@@ -402,6 +413,8 @@ async function load() {
     layout: {improvedLayout: false, randomSeed: 42},   // same seed = each memory lands in the same place every load
     interaction: {hover: true, tooltipDelay: 150, hideEdgesOnDrag: true, hideEdgesOnZoom: true}
   };
+  const warm = allNodes.length && cached / allNodes.length > 0.9;
+  if (warm) options.physics = Object.assign(options.physics, {stabilization: {enabled: true, iterations: 60, updateInterval: 20, fit: true}});
   if (net) net.destroy();
   net = new vis.Network($('net'), {nodes: nodesDS, edges: edgesDS}, options);
   net.on('stabilizationProgress', p => {
