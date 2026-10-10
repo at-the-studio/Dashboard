@@ -395,6 +395,10 @@ async function load() {
   } catch (e) { $('loading').textContent = 'Could not load graph data: ' + e; return; }
   if (data.error) $('stats').textContent = 'DB error: ' + data.error;
 
+  // Server-computed layout (graph_layout.py, nightly) — the browser can't settle ~6k memories itself.
+  let serverPos = {};
+  try { const lr = await fetch('/static/graph_layout_' + encodeURIComponent(BOT) + '.json', {cache: 'no-cache'});
+        if (lr.ok) serverPos = (await lr.json()).pos || {}; } catch (e) {}
   allNodes = data.nodes || [];
   const links = data.links || [];
   baseColors = {}; typeCounts = {}; memDeg = {};
@@ -405,11 +409,11 @@ async function load() {
   edgeRows = links.map((l, i) => ({id: i, l: l}));
   markStrongSim(links);
   const hid = new Set();
-  const pos = loadPos();
-  let cached = 0;
+  const pos = Object.assign(loadPos(), serverPos);   // server layout wins over the browser cache
+  let cached = 0, memTotal = 0;
   nodesDS = new vis.DataSet(allNodes.map(n => {
     const t = typeOf(n), h = nodeHidden(n); if (h) hid.add(n.id);
-    const p = pos[n.id]; if (p) cached++;
+    const p = pos[n.id]; const isMem = t !== 'person' && t !== 'knowledge'; if (isMem) memTotal++; if (p && isMem) cached++;
     return Object.assign({id: n.id, label: n.label, title: n.title, value: n.value, hidden: h, physics: !h,
                           x: p ? p.x : undefined, y: p ? p.y : undefined,
                           shape: t === 'person' ? 'star' : (t === 'knowledge' ? 'square' : 'dot')}, visual(n));
@@ -428,14 +432,15 @@ async function load() {
     layout: {improvedLayout: false, randomSeed: 42},   // same seed = each memory lands in the same place every load
     interaction: {hover: true, tooltipDelay: 150, hideEdgesOnDrag: true, hideEdgesOnZoom: true}
   };
-  const warm = allNodes.length && cached / allNodes.length > 0.9;
-  if (warm) options.physics = Object.assign(options.physics, {stabilization: {enabled: true, iterations: 60, updateInterval: 20, fit: true}});
+  const warm = memTotal && cached / memTotal > 0.9;   // people/knowledge hubs aren't in the server layout
+  if (warm) options.physics = {enabled: false};   // already laid out — draw it, don't re-simulate
   if (net) net.destroy();
   net = new vis.Network($('net'), {nodes: nodesDS, edges: edgesDS}, options);
   net.on('stabilizationProgress', p => {
     $('loading').textContent = 'Laying out the memory web… ' + Math.round(100 * p.iterations / p.total) + '%';
   });
   net.once('stabilizationIterationsDone', freeze);
+  if (warm) setTimeout(() => { net.fit(); freeze(); }, 0);   // nothing to settle — drop the loading screen now
   net.on('stabilized', freeze);
   timers.freeze = setTimeout(freeze, 60000);
   net.on('click', onClick);
