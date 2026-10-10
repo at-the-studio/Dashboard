@@ -85,6 +85,8 @@
   <details open><summary>Filters</summary>
     <label class="row tog"><input id="orphans" type="checkbox"> Show orphans <span class="cnt" id="orphanCnt"></span></label>
     <div class="hint">Orphans are memories with no links to any other memory.</div>
+    <label class="row tog"><input id="allsim" type="checkbox"> All similarity links</label>
+    <div class="hint">Off: each memory keeps only its 2 strongest "feels similar" links, so real clusters separate instead of one dense ball.</div>
   </details>
 
   <details open><summary>Groups</summary>
@@ -140,7 +142,7 @@ const KEY = 'memory-graph:' + BOT;
 const DEF = {
   forces:  {center: 0.01, repel: 80, spring: 0.04, dist: 150},
   display: {size: 10, thick: 0.6, fade: 8},
-  groups: [], typeColors: {}, orphans: true, people: false, knowledge: false, panel: true
+  groups: [], typeColors: {}, orphans: true, people: false, knowledge: false, allSim: false, panel: true
 };
 const PALETTE = ['#FFD54A','#4ade80','#38bdf8','#f472b6','#fb923c','#a78bfa','#f87171','#2dd4bf','#e879f9','#facc15'];
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -214,7 +216,19 @@ function nodeHidden(n) {
   if (!S.orphans && !memDeg[n.id]) return true;
   return false;
 }
-function edgeHidden(l) {
+// Strongest TOP_SIM semantic links per memory (2026-10-10): ~21k similarity links after the recovery
+// pulled the web into one symmetrical ball. Keyword links are never thinned.
+const TOP_SIM = 2;
+let strongSim = new Set();
+function markStrongSim(links) {
+  const by = {};
+  links.forEach((l, i) => { if (!l.kind && l.mrole !== 'keyword') { (by[l.from] = by[l.from] || []).push(i); (by[l.to] = by[l.to] || []).push(i); } });
+  strongSim = new Set();
+  Object.values(by).forEach(ix => ix.sort((a, b) => (Number(links[b].value) || 0) - (Number(links[a].value) || 0))
+                                      .slice(0, TOP_SIM).forEach(i => strongSim.add(i)));
+}
+function edgeHidden(l, i) {
+  if (!l.kind && l.mrole !== 'keyword' && !S.allSim && i !== undefined && !strongSim.has(i)) return true;
   if (l.kind === 'person') return !S.people;
   if (l.kind === 'knowledge' || l.kind === 'knowledge_kw') return !S.knowledge;
   return false;
@@ -223,7 +237,7 @@ function applyVisibility(kickAfter) {
   if (!nodesDS) return;
   const hid = new Set();
   nodesDS.update(allNodes.map(n => { const h = nodeHidden(n); if (h) hid.add(n.id); return {id: n.id, hidden: h, physics: !h}; }));
-  edgesDS.update(edgeRows.map(r => { const h = edgeHidden(r.l) || hid.has(r.l.from) || hid.has(r.l.to);
+  edgesDS.update(edgeRows.map(r => { const h = edgeHidden(r.l, r.id) || hid.has(r.l.from) || hid.has(r.l.to);
                                      return {id: r.id, hidden: h, physics: !h}; }));
   renderCounts();
   if (kickAfter) kick();
@@ -261,7 +275,7 @@ function physicsOpts() {
 // Laid-out positions are cached per bot (2026-10-10): the web went from ~1k to ~6k memories after the
 // recovery, and laying it out from scratch on every load took minutes. Now only memories the cache
 // hasn't seen get simulated; everything else lands where it was last time.
-const POS_KEY = () => 'graphPos:' + BOT;
+const POS_KEY = () => 'graphPos2:' + BOT;   // v2: thinned similarity links, old ball layout discarded
 function loadPos() { try { return JSON.parse(localStorage.getItem(POS_KEY()) || '{}'); } catch (e) { return {}; } }
 function savePos() { try { if (net) localStorage.setItem(POS_KEY(), JSON.stringify(net.getPositions())); } catch (e) {} }
 function freeze() {
@@ -389,6 +403,7 @@ async function load() {
   links.forEach(l => { if (!l.kind) { memDeg[l.from] = (memDeg[l.from] || 0) + 1; memDeg[l.to] = (memDeg[l.to] || 0) + 1; } });
 
   edgeRows = links.map((l, i) => ({id: i, l: l}));
+  markStrongSim(links);
   const hid = new Set();
   const pos = loadPos();
   let cached = 0;
@@ -400,7 +415,7 @@ async function load() {
                           shape: t === 'person' ? 'star' : (t === 'knowledge' ? 'square' : 'dot')}, visual(n));
   }));
   edgesDS = new vis.DataSet(edgeRows.map(r => {
-    const l = r.l, h = edgeHidden(l) || hid.has(l.from) || hid.has(l.to);
+    const l = r.l, h = edgeHidden(l, r.id) || hid.has(l.from) || hid.has(l.to);
     return Object.assign({id: r.id, from: l.from, to: l.to, length: elen(l), hidden: h, physics: !h}, edgeStyle(l));
   }));
 
@@ -440,12 +455,13 @@ $('resetForces').onclick = () => { S.forces = clone(DEF.forces); save(); syncSli
 $('fit').onclick = () => net && net.fit({animation: {duration: 400}});
 $('ptoggle').onclick = () => { S.panel = !S.panel; save(); $('panel').style.display = S.panel ? 'block' : 'none'; };
 $('orphans').onchange   = e => { S.orphans = e.target.checked;   save(); applyVisibility(true); };
+$('allsim').onchange    = e => { S.allSim = e.target.checked;    save(); applyVisibility(true); };
 $('people').onchange    = e => { S.people = e.target.checked;    save(); applyVisibility(true); };
 $('knowledge').onchange = e => { S.knowledge = e.target.checked; save(); applyVisibility(true); };
 $('bot').onchange = e => { location.search = '?bot=' + encodeURIComponent(e.target.value); };
 $('search').addEventListener('input', e => { searchQ = e.target.value.trim().toLowerCase(); debounce('rc', recolor, 150); });
 
-$('orphans').checked = S.orphans; $('people').checked = S.people; $('knowledge').checked = S.knowledge;
+$('allsim').checked = !!S.allSim; $('orphans').checked = S.orphans; $('people').checked = S.people; $('knowledge').checked = S.knowledge;
 $('panel').style.display = S.panel ? 'block' : 'none';
 syncSliders();
 load();
