@@ -2,30 +2,31 @@
 <html lang="en"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Memory Graph</title>
-<script src="/static/vis-network.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/graphology@0.25.4/dist/graphology.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sigma@3.0.3/dist/sigma.min.js"></script>
+<!-- graphology-library 0.8.0 bundles graphology-layout-forceatlas2 ~0.10.1, including its web-worker
+     supervisor (FA2Layout). graphology-layout-forceatlas2 itself ships no browser bundle. -->
+<script src="https://cdn.jsdelivr.net/npm/graphology-library@0.8.0/dist/graphology-library.min.js"></script>
 <!--
-  Memory Graph — Obsidian-style viewer (2026-09-11).
+  Memory Graph — Obsidian-style viewer.
 
-  Was an inline _GRAPH_HTML string in dashboard/app.py. Moved here so it can grow, and so
-  edits go live on page reload instead of needing a dashboard restart (which logs Myra out:
-  app.secret_key is os.urandom). /graph serves this file fresh on every request.
+  2026-10-25: rebuilt on sigma.js 3 (WebGL) + graphology. The vis-network version (kept as
+  graph_vis_backup_20261025.html) drew on a 2D canvas and redrew every node on each pan / zoom /
+  hover, so with ~6.4k memories and ~36k links it crawled. Now:
+   - Positions come straight from graph_layout_<bot>.json (graph_layout.py, nightly). Anything
+     the layout doesn't have yet (memories newer than last night, people hubs, knowledge) is put
+     at the centre of its linked neighbours, with a small fixed nudge so they don't stack.
+   - Hidden layers (knowledge, people, orphans, thinned similarity links) are not in the drawn
+     graph at all — toggling rebuilds it — so they cost nothing and don't take part in physics.
+   - Colours, search and the click-to-focus dimming go through sigma's reducers, not per-node
+     DOM/data updates.
+   - Labels only draw once a node is big enough on screen (Text fade slider) and are thinned by
+     sigma's label grid, so zoomed out you see the hubs and zooming in reveals the rest.
+   - "Run physics" and the force sliders run ForceAtlas2 in a web worker for a bounded time.
 
-  Why the old one stayed packed no matter where the sliders sat:
-   - "Link length" was dead after load. Every edge carried its own `length`, and vis-network
-     uses an edge's own length in preference to physics.springLength (checked in the vendored
-     9.1.9 source: `void 0===t.options.length?this.options.springLength:t.options.length`).
-     Now the slider rewrites every edge's length directly.
-   - barnesHut repels every node equally, and this graph has hubs with ~300 links (median 7),
-     so the hubs dragged everything into one ball. forceAtlas2Based multiplies each node's
-     repulsion by (its link count + 1) — built for exactly this shape.
-   - Hidden layers still pulled. vis keeps hidden nodes in the physics simulation, so the 1826
-     hidden knowledge nodes and their 9288 links were invisibly compressing the visible graph.
-     Hidden things now get physics:false as well as hidden:true.
-   - It froze after 180 layout steps (vis default is 1000), before it had finished spreading.
-   - Link force (spring stiffness) was fixed at .035 with no slider — the main lever for
-     loosening dense hubs, and one of Obsidian's four forces.
-
-  vis-network 9.1.9, vendored 2026-07-28 (the unpkg CDN was returning 0 bytes).
+  Earlier history (vis era, 2026-09-11 .. 10-10): moved out of an inline string in app.py so edits
+  go live on reload (a dashboard restart logs Myra out); hidden layers taken out of physics; TOP_SIM
+  thinning of similarity links; server-side layout.
 -->
 <style>
   html,body{margin:0;height:100%;background:#120a1f;color:#e6e6f0;font-family:system-ui,Segoe UI,sans-serif;overflow:hidden}
@@ -37,7 +38,7 @@
   #search{width:220px}
   .tog{display:flex;align-items:center;gap:5px;font-size:.8rem;cursor:pointer;white-space:nowrap}
   #stats{margin-left:auto;font-size:.75rem;color:#9a9ac0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  #net{position:fixed;top:52px;left:0;right:0;bottom:0}
+  #net{position:fixed;top:52px;left:0;right:0;bottom:0;background:#120a1f}
   #panel{position:fixed;top:62px;left:10px;bottom:10px;width:272px;overflow-y:auto;background:rgba(21,21,42,.95);
          border:1px solid #2d2d5e;border-radius:10px;padding:4px 12px 12px;font-size:.78rem;z-index:15}
   #panel details{border-bottom:1px solid #2d2d5e;padding:6px 0}
@@ -61,8 +62,11 @@
   #detail{position:fixed;right:14px;top:64px;width:320px;max-height:70vh;overflow:auto;background:rgba(21,21,42,.96);
           border:1px solid #2d2d5e;border-radius:10px;padding:14px;font-size:.82rem;z-index:15;display:none;line-height:1.45}
   #detail h3{margin:0 0 8px;font-size:.9rem;text-transform:capitalize}
+  #tip{position:fixed;max-width:340px;background:rgba(21,21,42,.97);border:1px solid #34346a;border-radius:7px;
+       padding:7px 9px;font-size:.75rem;line-height:1.4;z-index:16;pointer-events:none;display:none;white-space:pre-wrap}
   #loading{position:fixed;inset:52px 0 0 0;display:flex;align-items:center;justify-content:center;color:#9a9ac0;
-           z-index:5;pointer-events:none;font-size:.9rem}
+           z-index:5;pointer-events:none;font-size:.9rem;text-align:center;padding:0 20px}
+  #physMsg{color:#9a9ac0;font-size:.7rem;margin-top:6px;min-height:1em}
   .legend div{margin:4px 0}
 </style></head><body>
 
@@ -80,6 +84,7 @@
 <div id="loading">Loading the memory web&hellip;</div>
 <div id="net"></div>
 <div id="detail"></div>
+<div id="tip"></div>
 
 <div id="panel">
   <details open><summary>Filters</summary>
@@ -119,17 +124,18 @@
     <input id="spring" type="range" min="0.001" max="0.3" step="0.001">
     <div class="sl"><span>Link distance</span><b id="dist_v"></b></div>
     <input id="dist" type="range" min="10" max="1500" step="10">
-    <div class="hint">To spread it out: lower center force, raise repel, lower link force. Strong links stay shorter than weak ones at every distance.</div>
+    <div class="hint">To spread it out: lower center force, raise repel, lower link force. Strong links stay shorter than weak ones at every distance. Moving a force runs the physics for a few seconds; the nightly layout comes back on reload.</div>
     <div class="btns"><button id="relayout" class="mini">Run physics</button><button id="resetForces" class="mini">Reset forces</button></div>
+    <div id="physMsg"></div>
   </details>
 
   <details><summary>Legend</summary>
     <div class="legend">
       <div><span style="color:#c084fc">&#9473;&#9473;</span> shared topic <span style="color:#666">(keyword)</span></div>
-      <div><span style="color:#A78BFA">&#9476;&#9476;</span> related meaning <span style="color:#666">(semantic)</span></div>
-      <div><span style="color:#FF2D95">&#9733; &#9476;</span> person</div>
-      <div><span style="color:#8B72C9">&#9642; &#9476;</span> knowledge <span style="color:#666">(distilled)</span></div>
-      <div style="margin-top:6px;color:#7a7ab8">Click a memory to light up its neighbours. Click empty space to clear.</div>
+      <div><span style="color:#A78BFA">&#9473;&#9473;</span> related meaning <span style="color:#666">(semantic, fainter)</span></div>
+      <div><span style="color:#FF2D95">&#9673; &#9473;</span> person <span style="color:#666">(ringed hub, pink links)</span></div>
+      <div><span style="color:#8B72C9">&#9679; &#9473;</span> knowledge <span style="color:#666">(distilled)</span></div>
+      <div style="margin-top:6px;color:#7a7ab8">Hover a memory to read it. Click it to light up its neighbours; click empty space to clear. Drag a node to move it.</div>
     </div>
   </details>
 </div>
@@ -161,8 +167,12 @@ try {
 } catch (e) {}
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
 
-let net = null, nodesDS = null, edgesDS = null, allNodes = [], edgeRows = [];
-let memDeg = {}, baseColors = {}, typeCounts = {}, searchQ = '', focusSet = null;
+let allNodes = [], links = [], byId = new Map(), adj = new Map();
+let memDeg = {}, baseColors = {}, typeCounts = {}, searchQ = '', focusId = null, focusSet = null;
+let P = {};                         // node id -> {x, y}: the one place positions live between rebuilds
+let graph = null, renderer = null, fa2 = null, dataStats = {};
+let colorCache = new Map(), dimmed = null;   // dimmed: Set of ids drawn faded, or null when nothing is
+let dragId = null, dragged = false;
 const timers = {};
 const debounce = (k, fn, ms) => { clearTimeout(timers[k]); timers[k] = setTimeout(fn, ms); };
 const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -172,11 +182,12 @@ const toHex = c => /^#[0-9a-f]{6}$/i.test(c || '') ? c.toLowerCase() : '#8c7bff'
 function typeOf(n) {
   return String(n.node_type || (n.is_person ? 'person' : (n.is_knowledge ? 'knowledge' : 'memory'))).toLowerCase();
 }
+const textOf = n => n._t || (n._t = ((n.label || '') + ' ' + (n.title || '')).toLowerCase());   // cached: search/groups run over every node
 function matches(q, n) {
   q = (q || '').trim().toLowerCase();
   if (!q) return false;
   if (q.startsWith('type:')) return typeOf(n) === q.slice(5).trim();
-  return ((n.label || '') + ' ' + (n.title || '')).toLowerCase().includes(q);
+  return textOf(n).includes(q);
 }
 function groupIndex(n) {
   for (let i = 0; i < S.groups.length; i++) if (matches(S.groups[i].q, n)) return i;
@@ -189,26 +200,23 @@ function colorOf(n) {
   return S.typeColors[t] || baseColors[t] || '#8c7bff';
 }
 
-const DIM = 'rgba(90,90,120,.14)', DIMB = 'rgba(90,90,120,.22)', DIMF = 'rgba(120,120,150,.28)';
+const DIM = '#262038', DIMB = '#2e2843', DIME = '#191226';   // opaque: see edgeColor()
 function lit(n) {
   if (focusSet && !focusSet.has(n.id)) return false;
-  if (searchQ && !((n.label || '') + ' ' + (n.title || '')).toLowerCase().includes(searchQ)) return false;
+  if (searchQ && !textOf(n).includes(searchQ)) return false;
   return true;
 }
-function visual(n) {
-  const c = colorOf(n), on = lit(n), t = typeOf(n);
-  const font = t === 'person'    ? {size: 18, strokeWidth: 3, strokeColor: '#120a1f'}
-             : t === 'knowledge' ? {size: 12, strokeWidth: 3, strokeColor: '#120a1f'}
-             :                     {size: 12, strokeWidth: 0};
-  font.color = on ? (t === 'person' ? c : '#cfd0e8') : DIMF;
-  return {id: n.id, font: font,
-          color: {background: on ? c : DIM, border: on ? c : DIMB,
-                  highlight: {background: '#ffffff', border: c},
-                  hover: {background: on ? c : DIM, border: '#ffffff'}}};
+// Work out every node's colour and lit/dim state once, then let the reducers just read it.
+function recolor() {
+  colorCache = new Map();
+  allNodes.forEach(n => colorCache.set(n.id, colorOf(n)));
+  if (focusSet || searchQ) { dimmed = new Set(); allNodes.forEach(n => { if (!lit(n)) dimmed.add(n.id); }); }
+  else dimmed = null;
+  if (renderer) renderer.refresh();
+  renderCounts();
 }
-function recolor() { if (nodesDS) nodesDS.update(allNodes.map(visual)); renderCounts(); }
 
-// ---------- visibility (hidden things also leave the physics) ----------
+// ---------- visibility: hidden things are left out of the drawn graph entirely ----------
 function nodeHidden(n) {
   const t = typeOf(n);
   if (t === 'person') return !S.people;
@@ -217,10 +225,11 @@ function nodeHidden(n) {
   return false;
 }
 // Strongest TOP_SIM semantic links per memory (2026-10-10): ~21k similarity links after the recovery
-// pulled the web into one symmetrical ball. Keyword links are never thinned.
+// pulled the web into one symmetrical ball. Keyword links are never thinned. Keep in step with
+// TOP_SIM in graph_layout.py.
 const TOP_SIM = 2;
 let strongSim = new Set();
-function markStrongSim(links) {
+function markStrongSim() {
   const by = {};
   links.forEach((l, i) => { if (!l.kind && l.mrole !== 'keyword') { (by[l.from] = by[l.from] || []).push(i); (by[l.to] = by[l.to] || []).push(i); } });
   strongSim = new Set();
@@ -228,87 +237,252 @@ function markStrongSim(links) {
                                       .slice(0, TOP_SIM).forEach(i => strongSim.add(i)));
 }
 function edgeHidden(l, i) {
-  if (!l.kind && l.mrole !== 'keyword' && !S.allSim && i !== undefined && !strongSim.has(i)) return true;
+  if (!l.kind && l.mrole !== 'keyword' && !S.allSim && !strongSim.has(i)) return true;
   if (l.kind === 'person') return !S.people;
   if (l.kind === 'knowledge' || l.kind === 'knowledge_kw') return !S.knowledge;
   return false;
 }
-function applyVisibility(kickAfter) {
-  if (!nodesDS) return;
-  const hid = new Set();
-  nodesDS.update(allNodes.map(n => { const h = nodeHidden(n); if (h) hid.add(n.id); return {id: n.id, hidden: h, physics: !h}; }));
-  edgesDS.update(edgeRows.map(r => { const h = edgeHidden(r.l, r.id) || hid.has(r.l.from) || hid.has(r.l.to);
-                                     return {id: r.id, hidden: h, physics: !h}; }));
-  renderCounts();
-  if (kickAfter) kick();
-}
 
-// ---------- edges: strong links short, weak links long, at every distance ----------
-function lmul(l) {
+// ---------- sizes, edge styles, physics weights ----------
+function sizeOf(n) {
+  const base = S.display.size * 0.15, v = Math.max(1, Number(n.value) || 1);
+  const s = Math.min(base * 4, base * (1 + 0.5 * Math.log2(v)));
+  return typeOf(n) === 'person' ? s * 1.6 : s;
+}
+// Opaque colours, pre-blended over the #120a1f background (the old vis rgba values at their alpha).
+// Translucent colours in sigma's WebGL pass add up to white where thousands of links overlap.
+function edgeColor(l) {
+  if (l.kind === 'person') return '#891c5a';
+  if (l.kind === 'knowledge' || l.kind === 'knowledge_kw') return '#423463';
+  if (l.mrole === 'keyword') return '#524584';
+  return '#372a56';
+}
+function edgeHi(l) {
+  if (l.kind === 'person') return '#FF2D95';
+  if (l.kind === 'knowledge' || l.kind === 'knowledge_kw') return '#8B72C9';
+  return l.mrole === 'keyword' ? '#c084fc' : '#A78BFA';
+}
+function lmul(l) {   // strong links short, weak links long
   if (l.kind === 'person') return 1.37;   // person edges deliberately weak/long
   const w = Math.max(0, Math.min(1, Number(l.value) || 0));
   return 1.55 - w;
 }
-const elen = l => Math.max(5, Math.round(S.forces.dist * lmul(l)));
-function edgeStyle(l) {
-  if (l.kind === 'person') return {dashes: true, color: {color: 'rgba(255,45,149,.35)', highlight: '#FF2D95', hover: '#FF2D95'}};
-  if (l.kind === 'knowledge' || l.kind === 'knowledge_kw')
-    return {dashes: [2, 3], color: {color: 'rgba(139,114,201,.30)', highlight: '#8B72C9', hover: '#8B72C9'}};
-  if (l.mrole === 'keyword') return {color: {color: 'rgba(160,140,255,.30)', highlight: '#c084fc', hover: '#c084fc'}};
-  return {dashes: [3, 4], color: {color: 'rgba(167,139,250,.20)', highlight: '#A78BFA', hover: '#A78BFA'}};
+// ForceAtlas2 has no spring length: link attraction is distance x weight. So "link force" scales the
+// weight up, "link distance" scales it down (weaker pull = longer links at rest), and each link's own
+// strength keeps strong links shorter than weak ones. Defaults (0.04, 150) give weight 1/lmul.
+const fa2Weight = l => (S.forces.spring / 0.04) * (150 / Math.max(10, S.forces.dist)) / lmul(l);
+const labelThreshold = () => 2 + Number(S.display.fade);
+
+// ---------- positions ----------
+// No browser position cache any more: positions cached against an older nightly layout put nodes in
+// the wrong neighbourhood the next day. Placement below is deterministic, so a reload looks the same.
+try { localStorage.removeItem('graphPos2:' + BOT); } catch (e) {}   // the vis-era cache (~8k positions)
+function hash01(s) {   // stable per-id pseudo-random in [0,1) so a node lands in the same spot every load
+  let h = 2166136261; s = String(s);
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return ((h >>> 0) % 100000) / 100000;
 }
-function applyLengths() {
-  if (!edgesDS) return;
-  edgesDS.update(edgeRows.map(r => ({id: r.id, length: elen(r.l)})));
-  kick();
+// Anything the nightly layout doesn't have (new memories, people hubs, knowledge) goes to the middle
+// of the neighbours that do have a spot, nudged a little so a node's children don't stack on it.
+// Several passes, so knowledge linked only to other knowledge still finds its way next to it.
+function placeMissing() {
+  const known = Object.values(P);
+  if (known.length < 0.5 * allNodes.length) {
+    // no (or a very stale) nightly layout for this bot: scatter everything in a disc and let the
+    // caller run physics in the browser instead
+    const R0 = 40 * Math.sqrt(Math.max(10, allNodes.length));
+    let k = 0;
+    allNodes.forEach(n => {
+      if (P[n.id]) return;
+      const a = hash01(n.id) * 2 * Math.PI, r = R0 * Math.sqrt(hash01(n.id + '#'));
+      P[n.id] = {x: r * Math.cos(a), y: r * Math.sin(a)}; k++;
+    });
+    return {placed: 0, ring: 0, scattered: k};
+  }
+  let cx = 0, cy = 0, R = 1;
+  if (known.length) {
+    known.forEach(p => { cx += p.x; cy += p.y; }); cx /= known.length; cy /= known.length;
+    known.forEach(p => { R = Math.max(R, Math.hypot(p.x - cx, p.y - cy)); });
+  } else R = 40 * Math.sqrt(Math.max(10, allNodes.length));
+  const nudge = R * 0.025;
+  let missing = allNodes.map(n => n.id).filter(id => !P[id]);
+  const placedNear = missing.length;
+  for (let pass = 0; pass < 6 && missing.length; pass++) {
+    const next = [];
+    missing.forEach(id => {
+      let sx = 0, sy = 0, k = 0;
+      (adj.get(id) || []).forEach(o => { const p = P[o]; if (p) { sx += p.x; sy += p.y; k++; } });
+      if (!k) { next.push(id); return; }
+      const a = hash01(id) * 2 * Math.PI, r = nudge * (0.4 + 0.6 * hash01(id + '#'));
+      P[id] = {x: sx / k + r * Math.cos(a), y: sy / k + r * Math.sin(a)};
+    });
+    if (next.length === missing.length) break;
+    missing = next;
+  }
+  // nothing to sit next to: a loose ring just outside the web
+  missing.forEach(id => {
+    const a = hash01(id) * 2 * Math.PI, r = R * (1.04 + 0.08 * hash01(id + '#'));
+    P[id] = {x: cx + r * Math.cos(a), y: cy + r * Math.sin(a)};
+  });
+  return {placed: placedNear - missing.length, ring: missing.length, scattered: 0};
+}
+function syncFromGraph() {
+  if (graph) graph.forEachNode((id, a) => { P[id] = {x: a.x, y: a.y}; });
 }
 
-// ---------- physics ----------
-function physicsOpts() {
+// ---------- drawing ----------
+function drawLabel(ctx, d, st) {
+  if (!d.label) return;
+  const size = d.labelSize || st.labelSize;
+  ctx.font = `${d.isPerson ? 600 : 400} ${size}px ${st.labelFont}`;
+  const x = d.x + d.size + 3, y = d.y + size / 3;
+  ctx.lineWidth = 3; ctx.strokeStyle = '#120a1f'; ctx.lineJoin = 'round';
+  ctx.strokeText(d.label, x, y);
+  ctx.fillStyle = d.labelColor || '#cfd0e8';
+  ctx.fillText(d.label, x, y);
+}
+function drawHover(ctx, d, st) {   // dark box, not sigma's default white one
+  ctx.beginPath(); ctx.arc(d.x, d.y, d.size + 2.5, 0, Math.PI * 2);
+  ctx.lineWidth = 1.5; ctx.strokeStyle = '#ffffff'; ctx.stroke();
+  if (!d.label) return;
+  const size = d.labelSize || st.labelSize;
+  ctx.font = `${d.isPerson ? 600 : 400} ${size}px ${st.labelFont}`;
+  const w = ctx.measureText(d.label).width, x = d.x + d.size + 4, y = d.y;
+  ctx.fillStyle = 'rgba(30,30,58,.95)'; ctx.strokeStyle = d.color || '#34346a'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.rect(x - 2, y - size / 2 - 4, w + 10, size + 8); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#ffffff'; ctx.fillText(d.label, x + 3, y + size / 3);
+}
+function nodeReducer(id, a) {
+  const r = Object.assign({}, a);
+  if (dimmed && dimmed.has(id)) {
+    r.color = DIM; r.borderColor = DIMB; r.label = ''; r.forceLabel = false; r.zIndex = 0;
+    return r;
+  }
+  const c = colorCache.get(id) || a.color;
+  r.color = c; r.zIndex = a.isPerson ? 2 : 1;
+  if (a.isPerson) r.labelColor = c;
+  if (id === focusId) { r.highlighted = true; r.forceLabel = true; r.zIndex = 3; }
+  return r;
+}
+function edgeReducer(id, a) {
+  if (focusId) {
+    if (a.s === focusId || a.t === focusId) return Object.assign({}, a, {color: a.hi, size: a.size * 2 + 0.6, zIndex: 2});
+    return Object.assign({}, a, {color: DIME, zIndex: 0});
+  }
+  if (dimmed && dimmed.has(a.s) && dimmed.has(a.t)) return Object.assign({}, a, {color: DIME, zIndex: 0});
+  return a;
+}
+
+let NodeRing = null;   // person hubs: a white ring around a filled disc
+function rendererSettings() {
+  if (!NodeRing) NodeRing = Sigma.rendering.createNodeBorderProgram({borders: [
+    {size: {value: 0.22}, color: {attribute: 'borderColor'}}, {size: {fill: true}, color: {attribute: 'color'}}]});
+  return {
+    nodeProgramClasses: {ring: NodeRing},
+    defaultEdgeType: 'line', renderEdgeLabels: false, enableEdgeEvents: false,
+    labelFont: 'system-ui, "Segoe UI", sans-serif', labelSize: 12,
+    labelColor: {attribute: 'labelColor', color: '#cfd0e8'},
+    labelRenderedSizeThreshold: labelThreshold(), labelDensity: 0.25, labelGridCellSize: 120,
+    defaultDrawNodeLabel: drawLabel, defaultDrawNodeHover: drawHover,
+    nodeReducer, edgeReducer, zIndex: true,
+    minCameraRatio: 0.004, maxCameraRatio: 6, stagePadding: 24,
+  };
+}
+
+// Build the drawn graph from just what's switched on. Called on load and on every layer toggle.
+function buildGraph() {
+  stopPhysics(true);
+  syncFromGraph();
+  const g = new graphology.Graph({type: 'undirected', multi: true, allowSelfLoops: false});
+  allNodes.forEach(n => {
+    if (nodeHidden(n)) return;
+    const p = P[n.id] || {x: 0, y: 0}, person = typeOf(n) === 'person';
+    g.addNode(n.id, {x: p.x, y: p.y, size: sizeOf(n), label: n.label, color: colorCache.get(n.id) || colorOf(n),
+                     type: person ? 'ring' : 'circle', borderColor: '#ffffff', isPerson: person,
+                     labelSize: person ? 16 : 12, forceLabel: person});
+  });
+  const thick = S.display.thick;
+  links.forEach((l, i) => {
+    if (l.from === l.to || edgeHidden(l, i) || !g.hasNode(l.from) || !g.hasNode(l.to)) return;
+    g.addEdgeWithKey('e' + i, l.from, l.to, {size: thick, color: edgeColor(l), hi: edgeHi(l), weight: fa2Weight(l),
+                                              s: l.from, t: l.to, li: i});
+  });
+  graph = g;
+  if (focusId && !g.hasNode(focusId)) { focusId = null; focusSet = null; $('detail').style.display = 'none'; dimmedRefresh(); }
+  if (!renderer) {
+    renderer = new Sigma(g, $('net'), rendererSettings());
+    wireRenderer();
+  } else {
+    renderer.setGraph(g);
+  }
+  renderer.setCustomBBox(bboxOf(Object.values(P)));   // same frame whatever's toggled, so nothing jumps
+  renderStats();
+}
+function dimmedRefresh() {
+  if (focusSet || searchQ) { dimmed = new Set(); allNodes.forEach(n => { if (!lit(n)) dimmed.add(n.id); }); }
+  else dimmed = null;
+}
+function bboxOf(ps) {
+  if (!ps.length) return null;
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  ps.forEach(p => { if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x; if (p.y < y0) y0 = p.y; if (p.y > y1) y1 = p.y; });
+  return {x: [x0, x1], y: [y0, y1]};
+}
+
+// ---------- physics: ForceAtlas2 in a web worker, for a bounded time ----------
+const PHYS_MS = 12000;
+function fa2Settings() {
   const f = S.forces;
-  return {enabled: true, solver: 'forceAtlas2Based',
-          forceAtlas2Based: {gravitationalConstant: -f.repel, centralGravity: f.center, springConstant: f.spring,
-                             springLength: f.dist, damping: 0.4, avoidOverlap: 0.4},
-          maxVelocity: 60, minVelocity: 0.9, timestep: 0.45, adaptiveTimestep: true,
-          stabilization: {enabled: true, iterations: 1000, updateInterval: 25, fit: true}};
+  const s = graphologyLibrary.layoutForceAtlas2.inferSettings(graph);
+  return Object.assign(s, {scalingRatio: Math.max(0.01, f.repel / 40), gravity: f.center * 100,
+                           strongGravityMode: false, barnesHutOptimize: graph.order > 1000,
+                           edgeWeightInfluence: 1, adjustSizes: false, linLogMode: false});
 }
-// Laid-out positions are cached per bot (2026-10-10): the web went from ~1k to ~6k memories after the
-// recovery, and laying it out from scratch on every load took minutes. Now only memories the cache
-// hasn't seen get simulated; everything else lands where it was last time.
-const POS_KEY = () => 'graphPos2:' + BOT;   // v2: thinned similarity links, old ball layout discarded
-function loadPos() { try { return JSON.parse(localStorage.getItem(POS_KEY()) || '{}'); } catch (e) { return {}; } }
-function savePos() { try { if (net) localStorage.setItem(POS_KEY(), JSON.stringify(net.getPositions())); } catch (e) {} }
-function freeze() {
-  clearTimeout(timers.freeze);
-  if (net) net.setOptions({physics: {enabled: false}});
-  savePos();
-  $('loading').style.display = 'none';
+function runPhysics() {
+  if (!graph || !graph.order) return;
+  stopPhysics(true);
+  graph.updateEachEdgeAttributes((e, a) => { a.weight = fa2Weight(links[a.li]); return a; }, {attributes: ['weight']});
+  try {
+    fa2 = new graphologyLibrary.FA2Layout(graph, {settings: fa2Settings()});
+  } catch (e) { $('physMsg').textContent = 'Physics unavailable: ' + e.message; fa2 = null; return; }
+  renderer.setCustomBBox(null);   // follow the layout as it spreads
+  fa2.start();
+  $('relayout').textContent = 'Stop physics';
+  $('physMsg').textContent = 'Physics running on ' + graph.order + ' nodes…';
+  timers.phys = setTimeout(() => stopPhysics(false), PHYS_MS);
 }
-// Re-enable the simulation live so every slider move is visible as it happens, then settle.
-function kick() {
-  if (!net) return;
-  net.setOptions({physics: physicsOpts()});
-  net.startSimulation();
-  clearTimeout(timers.freeze);
-  timers.freeze = setTimeout(freeze, 25000);
+function stopPhysics(quiet) {
+  clearTimeout(timers.phys);
+  if (!fa2) return;
+  fa2.kill(); fa2 = null;
+  syncFromGraph();
+  if (renderer) renderer.setCustomBBox(bboxOf(Object.values(P)));
+  $('relayout').textContent = 'Run physics';
+  if (!quiet) $('physMsg').textContent = 'Physics settled. Reload to go back to the nightly layout.';
 }
-function applyDisplay() {
-  if (!net) return;
-  const d = S.display;
-  net.setOptions({nodes: {scaling: {min: d.size, max: d.size + 30,
-                                    label: {enabled: true, min: 11, max: 30, drawThreshold: d.fade, maxVisible: 40}}},
-                  edges: {width: d.thick}});
+
+function applyDisplay(which) {
+  if (!graph) return;
+  if (which === 'size') {
+    const by = id => byId.get(id);
+    graph.updateEachNodeAttributes((id, a) => { a.size = sizeOf(by(id)); return a; }, {attributes: ['size']});
+  } else if (which === 'thick') {
+    const t = S.display.thick;
+    graph.updateEachEdgeAttributes((e, a) => { a.size = t; return a; }, {attributes: ['size']});
+  } else if (which === 'fade') {
+    renderer.setSetting('labelRenderedSizeThreshold', labelThreshold());
+  }
 }
 
 // ---------- sliders ----------
 const SL = {
-  size:   {sec: 'display', fmt: v => String(v),     on: applyDisplay},
-  thick:  {sec: 'display', fmt: v => v.toFixed(1),  on: applyDisplay},
-  fade:   {sec: 'display', fmt: v => String(v),     on: applyDisplay},
-  center: {sec: 'forces',  fmt: v => v.toFixed(3),  on: () => debounce('k', kick, 120)},
-  repel:  {sec: 'forces',  fmt: v => String(v),     on: () => debounce('k', kick, 120)},
-  spring: {sec: 'forces',  fmt: v => v.toFixed(3),  on: () => debounce('k', kick, 120)},
-  dist:   {sec: 'forces',  fmt: v => String(v),     on: () => debounce('len', applyLengths, 200)},
+  size:   {sec: 'display', fmt: v => String(v),     on: () => applyDisplay('size')},
+  thick:  {sec: 'display', fmt: v => v.toFixed(1),  on: () => applyDisplay('thick')},
+  fade:   {sec: 'display', fmt: v => String(v),     on: () => applyDisplay('fade')},
+  center: {sec: 'forces',  fmt: v => v.toFixed(3),  on: () => debounce('k', runPhysics, 200)},
+  repel:  {sec: 'forces',  fmt: v => String(v),     on: () => debounce('k', runPhysics, 200)},
+  spring: {sec: 'forces',  fmt: v => v.toFixed(3),  on: () => debounce('k', runPhysics, 200)},
+  dist:   {sec: 'forces',  fmt: v => String(v),     on: () => debounce('k', runPhysics, 200)},
 };
 function syncSliders() {
   Object.keys(SL).forEach(id => { const v = Number(S[SL[id].sec][id]); $(id).value = v; $(id + '_v').textContent = SL[id].fmt(v); });
@@ -362,29 +536,77 @@ function renderCounts() {
   const oc = allNodes.filter(n => { const t = typeOf(n); return t !== 'person' && t !== 'knowledge' && !memDeg[n.id]; }).length;
   $('orphanCnt').textContent = '(' + oc + ')';
 }
+function renderStats() {
+  const s = dataStats;
+  const kcov = s.knowledge_total ? ' (' + (s.knowledge_embedded || 0) + '/' + s.knowledge_total + ' embedded)' : '';
+  const shown = graph ? ' · showing ' + graph.order + ' nodes / ' + graph.size + ' links' : '';
+  $('stats').textContent = (s.memories || 0) + ' memories · ' + (s.links || 0) + ' links · ' + (s.connected || 0)
+    + ' connected · ' + (s.people || 0) + ' people · ' + (s.knowledge || 0) + ' knowledge' + kcov + shown;
+}
 
 // ---------- click: light up a memory and its neighbours ----------
-function clearFocus() { focusSet = null; $('detail').style.display = 'none'; recolor(); }
-function onClick(p) {
-  if (!p.nodes.length) { clearFocus(); return; }
-  const id = p.nodes[0], n = allNodes.find(x => x.id === id);
-  if (!n) return;
-  const nb = net.getConnectedNodes(id);
-  focusSet = new Set([id].concat(nb)); recolor();
+function clearFocus() { focusId = null; focusSet = null; $('detail').style.display = 'none'; recolor(); }
+function focusNode(id) {
+  const n = byId.get(id);
+  if (!n || !graph.hasNode(id)) return;
+  const nb = graph.neighbors(id);
+  focusId = id; focusSet = new Set([id].concat(nb)); recolor();
   const d = $('detail'); d.style.display = 'block';
   d.innerHTML = '<h3 style="color:' + esc(colorOf(n)) + '">' + esc(typeOf(n).replace(/_/g, ' ')) + '</h3>'
-    + esc(n.title || n.label)
-    + '<br><br><small style="color:#777">id ' + esc(n.id) + ' &middot; ' + nb.length + ' connections</small>'
+    + '<div style="white-space:pre-wrap">' + esc(n.title || n.label) + '</div>'
+    + '<br><small style="color:#777">id ' + esc(n.id) + ' &middot; ' + nb.length + ' connections</small>'
     + '<div class="btns"><button id="grpThis" class="mini">Colour all ' + esc(typeOf(n).replace(/_/g, ' ')) + '</button>'
     + '<button id="closeD" class="mini">Close</button></div>';
   $('grpThis').onclick = () => { if (!S.groups.some(g => g.q.trim().toLowerCase() === 'type:' + typeOf(n))) addGroup('type:' + typeOf(n)); };
   $('closeD').onclick = clearFocus;
 }
 
+// ---------- renderer events: hover tooltip, click focus, drag ----------
+function wireRenderer() {
+  const tip = $('tip'), box = $('net');
+  renderer.on('enterNode', ({node, event}) => {
+    if (dragId) return;
+    const n = byId.get(node); if (!n) return;
+    tip.textContent = n.title || n.label;
+    const r = box.getBoundingClientRect();
+    tip.style.left = Math.min(window.innerWidth - 360, r.left + event.x + 16) + 'px';
+    tip.style.top = Math.min(window.innerHeight - 120, r.top + event.y + 16) + 'px';
+    tip.style.display = 'block';
+    box.style.cursor = 'pointer';
+  });
+  renderer.on('leaveNode', () => { tip.style.display = 'none'; box.style.cursor = ''; });
+  renderer.on('clickNode', ({node}) => { if (dragged) { dragged = false; return; } focusNode(node); });
+  renderer.on('clickStage', () => { if (focusId) clearFocus(); });
+  renderer.on('downNode', ({node}) => {
+    dragId = node; dragged = false; tip.style.display = 'none';
+    if (!renderer.getCustomBBox()) renderer.setCustomBBox(renderer.getBBox());
+  });
+  const mc = renderer.getMouseCaptor();
+  mc.on('mousemovebody', e => {
+    if (!dragId) return;
+    const p = renderer.viewportToGraph(e);
+    graph.mergeNodeAttributes(dragId, {x: p.x, y: p.y});
+    dragged = true;
+    e.preventSigmaDefault(); e.original.preventDefault(); e.original.stopPropagation();
+  });
+  mc.on('mouseup', () => {
+    if (dragId && dragged) { const a = graph.getNodeAttributes(dragId); P[dragId] = {x: a.x, y: a.y}; }
+    dragId = null;
+  });
+}
+
 // ---------- load ----------
 async function load() {
   $('bot').value = BOT;
   $('loading').style.display = 'flex'; $('loading').textContent = 'Loading the memory web…';
+  if (!window.Sigma || !window.graphology || !window.graphologyLibrary) {
+    $('loading').textContent = 'Could not load the graph libraries from cdn.jsdelivr.net — check the connection and reload.';
+    return;
+  }
+  const t0 = performance.now();
+  // data and the nightly layout in parallel
+  const layoutP = fetch('/static/graph_layout_' + encodeURIComponent(BOT) + '.json', {cache: 'no-cache'})
+    .then(r => r.ok ? r.json() : null).catch(() => null);
   let data;
   try {
     const res = await fetch('/api/graph-data?bot=' + encodeURIComponent(BOT), {credentials: 'same-origin'});
@@ -393,76 +615,67 @@ async function load() {
     }
     data = await res.json();
   } catch (e) { $('loading').textContent = 'Could not load graph data: ' + e; return; }
+  const layout = await layoutP;
+  const tData = performance.now();
   if (data.error) $('stats').textContent = 'DB error: ' + data.error;
+  $('loading').textContent = 'Drawing…';
+  await new Promise(r => setTimeout(r, 0));   // let "Drawing…" paint
 
-  // Server-computed layout (graph_layout.py, nightly) — the browser can't settle ~6k memories itself.
-  let serverPos = {};
-  try { const lr = await fetch('/static/graph_layout_' + encodeURIComponent(BOT) + '.json', {cache: 'no-cache'});
-        if (lr.ok) serverPos = (await lr.json()).pos || {}; } catch (e) {}
   allNodes = data.nodes || [];
-  const links = data.links || [];
+  links = data.links || [];
+  dataStats = data.stats || {};
+  byId = new Map(); adj = new Map();
   baseColors = {}; typeCounts = {}; memDeg = {};
-  allNodes.forEach(n => { const t = typeOf(n); if (!baseColors[t]) baseColors[t] = n.color || '#8c7bff'; typeCounts[t] = (typeCounts[t] || 0) + 1; });
-  // memory-to-memory links carry no `kind`; person/knowledge links do
-  links.forEach(l => { if (!l.kind) { memDeg[l.from] = (memDeg[l.from] || 0) + 1; memDeg[l.to] = (memDeg[l.to] || 0) + 1; } });
-
-  edgeRows = links.map((l, i) => ({id: i, l: l}));
-  markStrongSim(links);
-  const hid = new Set();
-  const pos = Object.assign(loadPos(), serverPos);   // server layout wins over the browser cache
-  let cached = 0, memTotal = 0;
-  nodesDS = new vis.DataSet(allNodes.map(n => {
-    const t = typeOf(n), h = nodeHidden(n); if (h) hid.add(n.id);
-    const p = pos[n.id]; const isMem = t !== 'person' && t !== 'knowledge'; if (isMem) memTotal++; if (p && isMem) cached++;
-    return Object.assign({id: n.id, label: n.label, title: n.title, value: n.value, hidden: h, physics: !h,
-                          x: p ? p.x : undefined, y: p ? p.y : undefined,
-                          shape: t === 'person' ? 'star' : (t === 'knowledge' ? 'square' : 'dot')}, visual(n));
-  }));
-  edgesDS = new vis.DataSet(edgeRows.map(r => {
-    const l = r.l, h = edgeHidden(l, r.id) || hid.has(l.from) || hid.has(l.to);
-    return Object.assign({id: r.id, from: l.from, to: l.to, length: elen(l), hidden: h, physics: !h}, edgeStyle(l));
-  }));
-
-  const d = S.display;
-  const options = {
-    nodes: {shape: 'dot', borderWidth: 1.5,
-            scaling: {min: d.size, max: d.size + 30, label: {enabled: true, min: 11, max: 30, drawThreshold: d.fade, maxVisible: 40}}},
-    edges: {width: d.thick, smooth: false, selectionWidth: 1.5, hoverWidth: 0.5},
-    physics: physicsOpts(),
-    layout: {improvedLayout: false, randomSeed: 42},   // same seed = each memory lands in the same place every load
-    interaction: {hover: true, tooltipDelay: 150, hideEdgesOnDrag: true, hideEdgesOnZoom: true}
-  };
-  const warm = memTotal && cached / memTotal > 0.9;   // people/knowledge hubs aren't in the server layout
-  if (warm) options.physics = {enabled: false};   // already laid out — draw it, don't re-simulate
-  if (net) net.destroy();
-  net = new vis.Network($('net'), {nodes: nodesDS, edges: edgesDS}, options);
-  net.on('stabilizationProgress', p => {
-    $('loading').textContent = 'Laying out the memory web… ' + Math.round(100 * p.iterations / p.total) + '%';
+  allNodes.forEach(n => {
+    byId.set(n.id, n); adj.set(n.id, []);
+    const t = typeOf(n); if (!baseColors[t]) baseColors[t] = n.color || '#8c7bff'; typeCounts[t] = (typeCounts[t] || 0) + 1;
   });
-  net.once('stabilizationIterationsDone', freeze);
-  if (warm) setTimeout(() => { net.fit(); freeze(); }, 0);   // nothing to settle — drop the loading screen now
-  net.on('stabilized', freeze);
-  timers.freeze = setTimeout(freeze, 60000);
-  net.on('click', onClick);
+  links.forEach(l => {
+    // memory-to-memory links carry no `kind`; person/knowledge links do
+    if (!l.kind) { memDeg[l.from] = (memDeg[l.from] || 0) + 1; memDeg[l.to] = (memDeg[l.to] || 0) + 1; }
+    const a = adj.get(l.from), b = adj.get(l.to);
+    if (a && b && l.from !== l.to) { a.push(l.to); b.push(l.from); }
+  });
+  markStrongSim();
 
+  // positions: the nightly server layout, then neighbour placement for whatever it doesn't have
+  const serverPos = (layout && layout.pos) || {};
+  P = {};
+  let fromServer = 0;
+  allNodes.forEach(n => {
+    const sp = serverPos[n.id];
+    if (sp && isFinite(sp.x) && isFinite(sp.y)) { P[n.id] = {x: +sp.x, y: +sp.y}; fromServer++; }
+  });
+  const pm = placeMissing();
+  window.__graphPlacement = {fromServer, nearNeighbours: pm.placed, ring: pm.ring, scattered: pm.scattered};
+
+  recolor();
+  buildGraph();
   renderTypes(); renderGroups(); renderCounts();
-  const s = data.stats || {};
-  const kcov = s.knowledge_total ? ' (' + (s.knowledge_embedded || 0) + '/' + s.knowledge_total + ' embedded)' : '';
-  $('stats').textContent = (s.memories || 0) + ' memories · ' + (s.links || 0) + ' links · ' + (s.connected || 0)
-    + ' connected · ' + (s.people || 0) + ' people · ' + (s.knowledge || 0) + ' knowledge' + kcov;
+  $('loading').style.display = 'none';
+  if (pm.scattered) {
+    runPhysics();
+    $('physMsg').textContent = 'No nightly layout for ' + BOT + ' yet — laying it out here instead…';
+    $('stats').textContent = 'No nightly layout for ' + BOT + ' yet (graph_layout.py ' + BOT + ') — laying out in the browser · ' + $('stats').textContent;
+  }
+  window.__graphTiming = {fetchMs: Math.round(tData - t0), drawMs: Math.round(performance.now() - tData)};
 }
 
 // ---------- wiring ----------
 $('addGroup').onclick = () => addGroup('');
 $('resetColors').onclick = () => { S.typeColors = {}; save(); renderTypes(); recolor(); };
-$('relayout').onclick = kick;
-$('resetForces').onclick = () => { S.forces = clone(DEF.forces); save(); syncSliders(); applyLengths(); };
-$('fit').onclick = () => net && net.fit({animation: {duration: 400}});
+$('relayout').onclick = () => { if (fa2) stopPhysics(false); else runPhysics(); };
+$('resetForces').onclick = () => { S.forces = clone(DEF.forces); save(); syncSliders(); };
+$('fit').onclick = () => {
+  if (!renderer) return;
+  if (!fa2) renderer.setCustomBBox(bboxOf(Object.values(P)));
+  renderer.getCamera().animatedReset({duration: 400});
+};
 $('ptoggle').onclick = () => { S.panel = !S.panel; save(); $('panel').style.display = S.panel ? 'block' : 'none'; };
-$('orphans').onchange   = e => { S.orphans = e.target.checked;   save(); applyVisibility(true); };
-$('allsim').onchange    = e => { S.allSim = e.target.checked;    save(); applyVisibility(true); };
-$('people').onchange    = e => { S.people = e.target.checked;    save(); applyVisibility(true); };
-$('knowledge').onchange = e => { S.knowledge = e.target.checked; save(); applyVisibility(true); };
+$('orphans').onchange   = e => { S.orphans = e.target.checked;   save(); buildGraph(); };
+$('allsim').onchange    = e => { S.allSim = e.target.checked;    save(); buildGraph(); };
+$('people').onchange    = e => { S.people = e.target.checked;    save(); buildGraph(); };
+$('knowledge').onchange = e => { S.knowledge = e.target.checked; save(); buildGraph(); };
 $('bot').onchange = e => { location.search = '?bot=' + encodeURIComponent(e.target.value); };
 $('search').addEventListener('input', e => { searchQ = e.target.value.trim().toLowerCase(); debounce('rc', recolor, 150); });
 
