@@ -4,3 +4,4 @@ logs/
 *.log
 ecosystems.json
 *.bak
+layout_fa2/node_modules/
