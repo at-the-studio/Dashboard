@@ -15,7 +15,7 @@ Neither holds memory text, names, user ids, channel ids or anything said. live_<
            embedding, and the ones formed inside WINDOW_S bloom in live)
   state    {stress, inhibition, coherence} + seeds: his state dials (see _state below)
 
-    python3 graph_live.py            # lang
+    python3 graph_live.py lang sydney     # one file per bot named
 Cron: every minute. About 0.6 s of CPU a run; only failures are written to graph_live.log.
 """
 import json, os, sys, time
@@ -29,14 +29,33 @@ import mysql.connector
 from dotenv import dotenv_values
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ENVS = {'lang': ('/home/lang/Downloads/LangFinal/Lang/.env', 'lang_memories', 'lang',
-                 '/home/lang/Downloads/LangFinal/Lang/state_samples.jsonl')}
+def _lang_sample(d):
+    return d.get('state')
+
+
+def _sydney_sample(d):   # her state_samples.jsonl lines are {"ts", "s", "i", "c"}
+    return {'stress': d['s'], 'inhibition': d['i'], 'coherence': d['c']} if 's' in d else None
+
+
+# Per bot: where its DB + state live, where its dials rest and how fast they drift home. Copied from each
+# bot's app.py (read only): Lang STATE_SEEDS / STATE_DECAY_PER_HR, Sydney STATE_BASELINES / STATE_DECAY_PER_HR.
+BOTS = {
+    'lang': {'env': '/home/lang/Downloads/LangFinal/Lang/.env', 'db': 'lang_memories', 'persona': 'lang',
+             'samples': '/home/lang/Downloads/LangFinal/Lang/state_samples.jsonl', 'sample': _lang_sample,
+             'seeds': lambda env: {'stress': float(env.get('STATE_SEED_STRESS') or 0.20),
+                                   'inhibition': float(env.get('STATE_SEED_INHIBITION') or 0.60),
+                                   'coherence': float(env.get('STATE_SEED_COHERENCE') or 0.90)},
+             'decay': {'stress': 0.03, 'inhibition': 0.02, 'coherence': 0.02}},
+    # Sydney added 2026-11-13 (Myra: "can you hook one up to sydney"). Dashboard-side only; her bot is untouched.
+    'sydney': {'env': '/home/lang/Downloads/SydneyFinal/Sydney-main/.env', 'db': 'sydney_memories', 'persona': 'sydney',
+               'samples': '/home/lang/Downloads/SydneyFinal/Sydney-main/state_samples.jsonl', 'sample': _sydney_sample,
+               'seeds': lambda env: {'stress': 0.45, 'inhibition': 0.55, 'coherence': 0.75},
+               'decay': {'stress': 0.03, 'inhibition': 0.01 / 6, 'coherence': 0.0}},
+}
 WINDOW_S = 600          # how far back recalls / births are listed (the page plays them ~90 s behind real time)
 MAX_RECALLS = 400
 MAX_BORN = 200
 NEAREST = 3
-# Lang/app.py STATE_DECAY_PER_HR: every dial drifts back to its seed at this rate per hour
-DECAY_PER_HR = {'stress': 0.03, 'inhibition': 0.02, 'coherence': 0.02}
 
 
 def _nearest_cache(bot):
@@ -86,28 +105,28 @@ def _nearest(cur, bot, born_ids, layout_ids):
     return keep
 
 
-def _state(cur, persona, samples_path, seeds, now):
-    """His three dials. The bot keeps the live values in RAM; what's on disk is persona_state (written on every
+def _state(cur, cfg, seeds, now):
+    """The bot's three dials. The bot keeps the live values in RAM; what's on disk is persona_state (written on every
     applied move) and state_samples.jsonl (the value at every evaluation). Take whichever is newer, then apply the
     bot's own drift back toward the seed for the time since. Stress is really derived from state-event memories in
     the bot; the flat drift here is a close enough stand-in for colouring a picture."""
     best, best_t = None, 0.0
     try:
         cur.execute("SELECT stress, inhibition, coherence, UNIX_TIMESTAMP(updated_at) FROM persona_state "
-                    "WHERE persona_id = %s", (persona,))
+                    "WHERE persona_id = %s", (cfg['persona'],))
         r = cur.fetchone()
         if r and r[3]:
             best = {'stress': r[0], 'inhibition': r[1], 'coherence': r[2]}; best_t = float(r[3])
     except Exception:
         pass
     try:
-        with open(samples_path, 'rb') as f:
+        with open(cfg['samples'], 'rb') as f:
             f.seek(0, 2); f.seek(max(0, f.tell() - 8192))
             last = [ln for ln in f.read().decode('utf-8', 'ignore').splitlines() if ln.strip().startswith('{')][-1]
         d = json.loads(last)
-        t = datetime.fromisoformat(d['ts']).timestamp()
-        if d.get('state') and t > best_t:
-            best, best_t = d['state'], t
+        t, smp = datetime.fromisoformat(d['ts']).timestamp(), cfg['sample'](d)
+        if smp and t > best_t:
+            best, best_t = smp, t
     except Exception:
         pass
     st = {}
@@ -115,18 +134,16 @@ def _state(cur, persona, samples_path, seeds, now):
     for k, seed in seeds.items():
         v = (best or {}).get(k)
         v = seed if v is None else float(v)
-        rate = DECAY_PER_HR.get(k, 0) * hrs
+        rate = cfg['decay'].get(k, 0) * hrs
         v = max(seed, v - rate) if v > seed else min(seed, v + rate)
         st[k] = round(v, 3)
     return st
 
 
 def build_live(bot):
-    env_path, default_db, persona, samples = ENVS[bot]
-    env = dotenv_values(env_path)
-    seeds = {'stress': float(env.get('STATE_SEED_STRESS') or 0.20),
-             'inhibition': float(env.get('STATE_SEED_INHIBITION') or 0.60),
-             'coherence': float(env.get('STATE_SEED_COHERENCE') or 0.90)}
+    cfg = BOTS[bot]
+    env = dotenv_values(cfg['env'])
+    seeds = cfg['seeds'](env)
     try:
         with open(os.path.join(HERE, 'static', f'graph_layout_{bot}.json')) as f:
             lay = json.load(f)
@@ -134,7 +151,7 @@ def build_live(bot):
     except Exception:
         layout_ids, laid_at = set(), 0
     db = mysql.connector.connect(host=env.get('DB_HOST', 'localhost'), user=env.get('DB_USER', 'root'),
-                                 password=env.get('DB_PASSWORD', ''), database=env.get('DB_NAME', default_db),
+                                 password=env.get('DB_PASSWORD', ''), database=env.get('DB_NAME', cfg['db']),
                                  port=int(env.get('DB_PORT', 3306)))
     try:
         cur = db.cursor()
@@ -152,7 +169,7 @@ def build_live(bot):
         near = _nearest(cur, bot, [r[0] for r in brows], layout_ids)
         born = [[r[0], int(r[1]), (r[2] or 'memory').lower(), round(float(r[3] if r[3] is not None else 0.5), 2),
                  near.get(r[0], [])] for r in brows]
-        state = _state(cur, persona, samples, seeds, now)
+        state = _state(cur, cfg, seeds, now)
     finally:
         db.close()
     out = {'now': now, 'window': WINDOW_S, 'recalls': recalls, 'born': born, 'state': state, 'seeds': seeds}
@@ -164,10 +181,14 @@ def build_live(bot):
 
 
 if __name__ == '__main__':
-    try:
-        o = build_live(sys.argv[1] if len(sys.argv) > 1 else 'lang')
-        if '-v' in sys.argv:
-            print(f"[LIVE] recalls {len(o['recalls'])}, born {len(o['born'])}, state {o['state']}")
-    except Exception as e:   # cron log: only failures are written
-        print(f"[LIVE] {datetime.now():%Y-%m-%d %H:%M:%S} failed: {type(e).__name__}: {e}")
-        sys.exit(1)
+    # one process for every bot named (python startup is most of the cost); one failing doesn't stop the others
+    _bad = 0
+    for _bot in [a for a in sys.argv[1:] if not a.startswith('-')] or ['lang']:
+        try:
+            o = build_live(_bot)
+            if '-v' in sys.argv:
+                print(f"[LIVE] {_bot}: recalls {len(o['recalls'])}, born {len(o['born'])}, state {o['state']}")
+        except Exception as e:   # cron log: only failures are written
+            _bad += 1
+            print(f"[LIVE] {datetime.now():%Y-%m-%d %H:%M:%S} {_bot} failed: {type(e).__name__}: {e}")
+    sys.exit(1 if _bad else 0)

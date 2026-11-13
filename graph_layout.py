@@ -20,7 +20,9 @@ from dotenv import dotenv_values
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOP_SIM = 2                 # keep in step with TOP_SIM in static/graph.html
-KW_ETYPE = 'shares_topic'   # keyword-backbone edge type written by backfill_memory_edges.py
+# keyword-backbone edge type per bot (same as _GRAPH_TUNING kw_etype in app.py): Lang 'shares_topic' (from
+# backfill_memory_edges.py); Sydney's keyword backbone is 'relates_to', her semantic links 'similar_to'
+KW_ETYPE = {'lang': 'shares_topic', 'sydney': 'relates_to'}
 ENVS = {'lang': ('/home/lang/Downloads/LangFinal/Lang/.env', 'lang_memories'),
         'sydney': ('/home/lang/Downloads/SydneyFinal/Sydney-main/.env', 'sydney_memories')}
 
@@ -154,7 +156,7 @@ def _load(bot):
     for i, (s, t, w, et) in enumerate(edges):
         if s not in valid or t not in valid:
             continue
-        if (et or '') == KW_ETYPE:
+        if (et or '') == KW_ETYPE.get(bot, 'shares_topic'):
             keep.append((s, t, float(w or 0.5), True))
         else:
             sim_by_node[s].append(i); sim_by_node[t].append(i)

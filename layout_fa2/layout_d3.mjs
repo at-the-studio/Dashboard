@@ -51,6 +51,30 @@ if (INIT) {
 let seed = 42;
 const rand = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
 
+// Connected groups, for the 3D lift. Lifting every memory to its own random depth is right for the main web
+// (the forces pull linked memories back together), but a small detached group was packed into a tiny spot in
+// 2D and has too few links to pull itself back: it came out as a tall thin column (Sydney, 2026-11-13, whose
+// web is much sparser than Lang's). So a small group is lifted as one: one random depth for the group, each
+// member jittered only by the group's own size.
+const comp = new Map();
+{
+  const parent = new Map(data.nodes.map(id => [id, id]));
+  const find = x => { while (parent.get(x) !== x) { parent.set(x, parent.get(parent.get(x))); x = parent.get(x); } return x; };
+  for (const [s, t] of data.edges) if (parent.has(s) && parent.has(t)) parent.set(find(s), find(t));
+  const members = new Map();
+  data.nodes.forEach(id => { const r = find(id); (members.get(r) || members.set(r, []).get(r)).push(id); });
+  let biggest = null;
+  members.forEach((m, r) => { if (!biggest || m.length > members.get(biggest).length) biggest = r; });
+  members.forEach((m, r) => {
+    let cx = 0, cy = 0, n = 0;
+    if (INIT) m.forEach(id => { const p = INIT[id]; if (p) { cx += p[0]; cy += p[1]; n++; } });
+    let rad = 0;
+    if (INIT && n) m.forEach(id => { const p = INIT[id]; if (p) rad = Math.max(rad, Math.hypot(p[0] - cx / n, p[1] - cy / n) * initScale); });
+    const info = {main: r === biggest, rad: Math.max(rad, 4), z: null};
+    m.forEach(id => comp.set(id, info));
+  });
+}
+
 function layout(dims) {
   seed = 42;
   const nodes = data.nodes.map(id => {
@@ -59,7 +83,14 @@ function layout(dims) {
       n.x = p[0] * initScale; n.y = p[1] * initScale;
       // 3D: lift the flat start into depth comparable to its width (a ball, not a disc); the forces then
       // pull linked memories back together, so clusters come out as 3D blobs
-      if (dims === 3) n.z = (rand() + rand() + rand() - 1.5) * initR90 * O.zSpread;
+      if (dims === 3) {
+        const c = comp.get(id);
+        if (!c || c.main) n.z = (rand() + rand() + rand() - 1.5) * initR90 * O.zSpread;
+        else {
+          if (c.z === null) c.z = (rand() + rand() + rand() - 1.5) * initR90 * O.zSpread;
+          n.z = c.z + (rand() - 0.5) * 2 * c.rad;
+        }
+      }
     }
     return n;
   });
