@@ -3,6 +3,7 @@
   "private": true,
   "description": "Nightly ForceAtlas2 layout for the memory graph (called by ../graph_layout.py)",
   "dependencies": {
+    "d3-force-3d": "3.0.6",
     "graphology": "0.25.4",
     "graphology-layout-forceatlas2": "0.10.1"
   }

@@ -28,6 +28,8 @@ ENVS = {'lang': ('/home/lang/Downloads/LangFinal/Lang/.env', 'lang_memories'),
 NODE_BIN = '/home/lang/.nvm/versions/node/v20.19.3/bin/node'   # cron has no nvm on PATH
 FA2_SCRIPT = os.path.join(HERE, 'layout_fa2', 'layout.js')
 FA2_ITERATIONS = 1500
+D3_SCRIPT = os.path.join(HERE, 'layout_fa2', 'layout_d3.mjs')
+D3_TICKS = 400
 
 
 def _fa2_layout(g):
@@ -52,6 +54,34 @@ def _fa2_layout(g):
     except Exception as e:
         print(f"[GRAPH LAYOUT] fa2 unavailable ({type(e).__name__}: {e}) — falling back to spring layout")
         return None
+
+
+def _d3_layout(g, imp, init=None, dims=(2, 3)):
+    """Importance physics via d3-force-3d (2026-11-12, Myra: "too bunched together... act differently based
+    on the importance or weight of the memory"). Returns ({id: (x, y)} | None, {id: (x, y, z)} | None);
+    a layout that wasn't asked for (dims) or failed comes back None."""
+    import subprocess, tempfile
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            src, dst = os.path.join(td, 'in.json'), os.path.join(td, 'out.json')
+            with open(src, 'w') as f:
+                json.dump({'nodes': list(g.nodes()), 'imp': {str(k): v for k, v in imp.items()},
+                           'edges': [[s, t, d.get('weight', 0.5)] for s, t, d in g.edges(data=True)],
+                           'init': ({str(k): [p[0], p[1]] for k, p in init.items()} if init else None)}, f)
+            r = subprocess.run([NODE_BIN, D3_SCRIPT, src, dst, str(D3_TICKS)],
+                               capture_output=True, text=True, timeout=1800,
+                               env=dict(os.environ, D3_OPTS=json.dumps({'dims': list(dims)})))
+            if r.returncode != 0:
+                print(f"[GRAPH LAYOUT] d3 failed ({r.returncode}): {r.stderr.strip()[-300:]}")
+                return None, None
+            print(f"[GRAPH LAYOUT] {r.stdout.strip()}")
+            with open(dst) as f:
+                d = json.load(f)
+            return ({k: (v[0], v[1]) for k, v in d['pos2'].items()} if d.get('pos2') else None,
+                    {k: (v[0], v[1], v[2]) for k, v in d['pos3'].items()} if d.get('pos3') else None)
+    except Exception as e:
+        print(f"[GRAPH LAYOUT] d3 unavailable ({type(e).__name__}: {e}) — falling back to ForceAtlas2")
+        return None, None
 
 
 def _pack_islands(g, pos):
@@ -92,6 +122,16 @@ def _fit_scale(pos, half_extent):
     return {n: ((p[0] - cx) * k, (p[1] - cy) * k) for n, p in pos.items()}
 
 
+def _fit_scale3(pos, half_extent):
+    """_fit_scale for the 3D layout (Hologram mode)."""
+    if not pos:
+        return pos
+    c = [sorted(p[i] for p in pos.values())[len(pos) // 2] for i in range(3)]
+    rs = sorted(sum((p[i] - c[i]) ** 2 for i in range(3)) ** 0.5 for p in pos.values())
+    k = half_extent / (rs[int(len(rs) * 0.98)] or 1.0)
+    return {n: tuple((p[i] - c[i]) * k for i in range(3)) for n, p in pos.items()}
+
+
 def build(bot):
     env_path, default_db = ENVS[bot]
     env = dotenv_values(env_path)
@@ -99,8 +139,10 @@ def build(bot):
                                  password=env.get('DB_PASSWORD', ''), database=env.get('DB_NAME', default_db),
                                  port=int(env.get('DB_PORT', 3306)))
     cur = db.cursor()
-    cur.execute("SELECT id FROM memory_nodes")
-    ids = [r[0] for r in cur.fetchall()]
+    cur.execute("SELECT id, importance FROM memory_nodes")
+    _rows = cur.fetchall()
+    ids = [r[0] for r in _rows]
+    imp = {r[0]: round(float(r[1] if r[1] is not None else 0.5), 2) for r in _rows}
     cur.execute("SELECT source_id, target_id, weight, edge_type FROM memory_edges")
     edges = cur.fetchall()
     db.close()
@@ -125,17 +167,30 @@ def build(bot):
     for s, t, w in keep:
         g.add_edge(s, t, weight=max(0.05, w))
     t0 = time.time()
-    pos = _fa2_layout(g)
-    if pos is None:   # node/graphology unavailable → the old spring layout (a blob, but a layout)
-        pos = nx.spring_layout(g, k=None, iterations=80, weight='weight', seed=42)
-    else:
+    half = 40 * max(10, len(ids)) ** 0.5
+    # ForceAtlas2 finds the clusters; d3 then loosens them by importance (starting d3 from scratch lost the
+    # clusters in one even disc, 2026-11-12). Either one failing falls back to what the other gave.
+    # The small disconnected groups are packed in a ring AFTER d3, sized to the loosened main web; packing
+    # first sized the ring to the tight FA2 core and left it no room to open up.
+    fa2 = _fa2_layout(g)
+    pos, _ = _d3_layout(g, imp, init=fa2, dims=(2,))
+    engine = 'fa2+d3' if (pos and fa2) else 'd3' if pos else 'fa2' if fa2 else 'spring'
+    if pos is None:
+        pos = fa2 if fa2 is not None else nx.spring_layout(g, k=None, iterations=80, weight='weight', seed=42)
+    if engine != 'spring':
         pos = _pack_islands(g, pos)
-    pos = _fit_scale(pos, 40 * max(10, len(ids)) ** 0.5)
+    pos = _fit_scale(pos, half)
+    # 3D (Hologram mode) starts from the finished 2D map, lifted into depth (a disc otherwise, 2026-11-12)
+    _, pos3 = _d3_layout(g, imp, init={str(k): v for k, v in pos.items()}, dims=(3,))
     out = {nid: {'x': round(float(p[0]), 1), 'y': round(float(p[1]), 1)} for nid, p in pos.items()}
-    path = os.path.join(HERE, 'static', f'graph_layout_{bot}.json')
+    out3 = ({nid: [round(float(v), 1) for v in p] for nid, p in _fit_scale3(pos3, half).items()}
+            if pos3 else None)
+    path = os.environ.get('GRAPH_LAYOUT_OUT') or os.path.join(HERE, 'static', f'graph_layout_{bot}.json')
     tmp = path + '.tmp'
     with open(tmp, 'w') as f:
-        json.dump({'generated': int(time.time()), 'nodes': len(ids), 'links': len(keep), 'pos': out}, f)
+        # pos: 2D (the page), pos3: 3D (Hologram mode; absent if d3 failed), imp: importance per memory
+        json.dump({'generated': int(time.time()), 'engine': engine, 'nodes': len(ids), 'links': len(keep),
+                   'pos': out, 'pos3': out3, 'imp': {str(k): v for k, v in imp.items()}}, f)
     os.replace(tmp, path)
     print(f"[GRAPH LAYOUT] {bot}: {len(ids)} memories, {len(keep)} links laid out in {time.time() - t0:.0f}s -> {path}")
 

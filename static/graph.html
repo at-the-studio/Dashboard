@@ -78,6 +78,7 @@
   <label class="tog" style="color:#FF2D95"><input id="people" type="checkbox" style="accent-color:#FF2D95">&#x1F464; People</label>
   <label class="tog" style="color:#8B72C9"><input id="knowledge" type="checkbox" style="accent-color:#8B72C9">&#x1F4DA; Knowledge</label>
   <button id="fit">Fit</button>
+  <button id="holo" title="3D sci-fi view: the whole memory web, slowly rotating">&#10022; Hologram</button>
   <span id="stats">loading&hellip;</span>
 </div>
 
@@ -130,6 +131,7 @@
   </details>
 
   <details><summary>Legend</summary>
+    <div class="hint">Bigger = more important. The nightly layout gives important memories more room and pulls them inward; minor ones drift to the edges.</div>
     <div class="legend">
       <div><span style="color:#c084fc">&#9473;&#9473;</span> shared topic <span style="color:#666">(keyword)</span></div>
       <div><span style="color:#A78BFA">&#9473;&#9473;</span> related meaning <span style="color:#666">(semantic, fainter)</span></div>
@@ -244,10 +246,17 @@ function edgeHidden(l, i) {
 }
 
 // ---------- sizes, edge styles, physics weights ----------
+// Size follows importance first (2026-11-12, matching the nightly importance physics), then links.
+let IMP = {};   // memory id -> importance, from the nightly layout file
+const impK = n => { const v = IMP[n.id]; return v == null ? 0.35 : Math.max(0, Math.min(1, (v - 0.2) / 0.9)); };
 function sizeOf(n) {
   const base = S.display.size * 0.15, v = Math.max(1, Number(n.value) || 1);
-  const s = Math.min(base * 4, base * (1 + 0.5 * Math.log2(v)));
-  return typeOf(n) === 'person' ? s * 1.6 : s;
+  const t = typeOf(n);
+  if (t === 'person' || t === 'knowledge') {
+    const s = Math.min(base * 4, base * (1 + 0.5 * Math.log2(v)));
+    return t === 'person' ? s * 1.6 : s;
+  }
+  return Math.min(base * 4.5, base * (0.55 + 2.2 * impK(n)) * (1 + 0.18 * Math.log2(v)));
 }
 // Opaque colours, pre-blended over the #120a1f background (the old vis rgba values at their alpha).
 // Translucent colours in sigma's WebGL pass add up to white where thousands of links overlap.
@@ -640,6 +649,7 @@ async function load() {
 
   // positions: the nightly server layout, then neighbour placement for whatever it doesn't have
   const serverPos = (layout && layout.pos) || {};
+  IMP = (layout && layout.imp) || {};
   P = {};
   let fromServer = 0;
   allNodes.forEach(n => {
@@ -671,6 +681,7 @@ $('fit').onclick = () => {
   if (!fa2) renderer.setCustomBBox(bboxOf(Object.values(P)));
   renderer.getCamera().animatedReset({duration: 400});
 };
+$('holo').onclick = () => { location.href = '/static/graph3d.html?bot=' + encodeURIComponent(BOT); };
 $('ptoggle').onclick = () => { S.panel = !S.panel; save(); $('panel').style.display = S.panel ? 'block' : 'none'; };
 $('orphans').onchange   = e => { S.orphans = e.target.checked;   save(); buildGraph(); };
 $('allsim').onchange    = e => { S.allSim = e.target.checked;    save(); buildGraph(); };

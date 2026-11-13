@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Memory Core</title>
+<!--
+  🔹---💠---🔹•MEMORY GRAPH — HOLOGRAM MODE (2026-11-12)•🔹---💠---🔹
+  Myra: "a mode that looks super scifi and futuristic ... where it just slowly rotates the whole thing looking
+  all cool and 3D". Opened from the ✦ Hologram button on /graph.
+
+  Positions come from graph_layout_<bot>.json → pos3 (the nightly importance physics run in 3D, seeded from the
+  2D map so clusters line up between the two views). Text, types and links come from /api/graph-data (needs
+  the dashboard login). Same links the 2D page shows by default: every keyword link + each memory's 2 strongest
+  similarity links.
+
+  Drawn with three.js as a handful of big buffers (one draw call each), not one object per memory:
+    memories  Points, glow sprite shader; size + brightness from importance; twinkle; ignite-from-the-core intro
+    links     LineSegments, additive, faint
+    pulses    Points travelling along the ~900 strongest links (position computed in the shader)
+    stars, nebula haze, holo rings + polar grid, UnrealBloom on top
+  Memories added since last night's layout have no 3D spot yet and are left out until the next run.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+  :root{--cyan:#43f3ff;--mag:#ff3fd2;--dim:#5d7fa3;--ink:#d8f6ff;--panel:rgba(4,12,24,.62)}
+  html,body{margin:0;height:100%;background:#01020a;overflow:hidden;color:var(--ink);font-family:'Share Tech Mono',ui-monospace,monospace}
+  canvas{display:block}
+  #fx{position:fixed;inset:0;pointer-events:none;z-index:4;
+      background:repeating-linear-gradient(to bottom,rgba(120,220,255,.035) 0 1px,transparent 1px 3px),
+                 radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.72) 100%)}
+  #sweep{position:fixed;left:0;right:0;height:22vh;pointer-events:none;z-index:4;top:-25vh;
+         background:linear-gradient(to bottom,transparent,rgba(67,243,255,.05),transparent);animation:sweep 9s linear infinite}
+  @keyframes sweep{to{top:110vh}}
+  .hud{position:fixed;z-index:6;pointer-events:none;text-transform:uppercase;letter-spacing:.14em;font-size:11px;color:var(--dim);
+       transition:opacity .5s}
+  body.nohud .hud{opacity:0}
+  .t{font-family:Orbitron,sans-serif;color:var(--cyan);text-shadow:0 0 12px rgba(67,243,255,.65)}
+  #tl{top:22px;left:26px}
+  #tl .t{font-size:22px;font-weight:900;letter-spacing:.22em}
+  #tl .sub{margin-top:6px}
+  #tl .sub b{color:var(--mag);font-weight:400;text-shadow:0 0 8px rgba(255,63,210,.7)}
+  #tr{top:22px;right:26px;text-align:right;line-height:1.7}
+  #tr .t{font-size:18px;font-weight:700}
+  #bl{bottom:22px;left:26px;line-height:1.75}
+  #bl .v{color:var(--ink);font-size:13px}
+  #legend{margin-top:10px;display:grid;grid-template-columns:auto auto;gap:2px 18px}
+  #legend span i{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:7px;vertical-align:1px}
+  #br{bottom:22px;right:26px;text-align:right;line-height:1.8;font-size:10px}
+  #br b{color:var(--ink);font-weight:400}
+  .corner{position:fixed;width:46px;height:46px;z-index:5;pointer-events:none;border-color:rgba(67,243,255,.55);border-style:solid;
+          filter:drop-shadow(0 0 6px rgba(67,243,255,.6))}
+  .c1{top:10px;left:10px;border-width:2px 0 0 2px}.c2{top:10px;right:10px;border-width:2px 2px 0 0}
+  .c3{bottom:10px;left:10px;border-width:0 0 2px 2px}.c4{bottom:10px;right:10px;border-width:0 2px 2px 0}
+  #reticle{position:fixed;left:50%;top:50%;width:150px;height:150px;margin:-75px 0 0 -75px;z-index:5;pointer-events:none;opacity:.35}
+  #trace{position:fixed;right:26px;top:50%;transform:translateY(-50%);width:330px;z-index:7;pointer-events:none;
+         background:var(--panel);border:1px solid rgba(67,243,255,.35);box-shadow:0 0 24px rgba(67,243,255,.15),inset 0 0 30px rgba(67,243,255,.05);
+         padding:14px 16px;display:none;backdrop-filter:blur(3px)}
+  #trace .h{font-family:Orbitron,sans-serif;font-size:12px;color:var(--cyan);letter-spacing:.2em}
+  #trace .k{color:var(--dim);font-size:10px;letter-spacing:.16em;margin-top:9px}
+  #trace .txt{color:var(--ink);font-size:13px;line-height:1.5;margin-top:8px;letter-spacing:.02em;text-transform:none;white-space:pre-wrap;max-height:40vh;overflow:hidden}
+  #trace .bar{height:4px;background:rgba(67,243,255,.12);margin-top:5px}
+  #trace .bar div{height:100%;background:linear-gradient(90deg,var(--cyan),var(--mag));box-shadow:0 0 10px var(--cyan)}
+  #back{position:fixed;top:24px;left:50%;transform:translateX(-50%);z-index:8;pointer-events:auto;cursor:pointer;
+        background:rgba(4,12,24,.5);color:var(--cyan);border:1px solid rgba(67,243,255,.4);font:11px 'Share Tech Mono',monospace;
+        letter-spacing:.2em;padding:7px 14px;text-transform:uppercase}
+  #back:hover{background:rgba(67,243,255,.12);box-shadow:0 0 14px rgba(67,243,255,.4)}
+  #boot{position:fixed;inset:0;z-index:20;background:#01020a;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;
+        transition:opacity 1.2s}
+  #boot .t{font-size:16px;letter-spacing:.4em}
+  #boot .line{width:min(420px,70vw);height:2px;background:rgba(67,243,255,.15);overflow:hidden}
+  #boot .line div{height:100%;width:0;background:var(--cyan);box-shadow:0 0 12px var(--cyan);transition:width .4s}
+  #boot .msg{font-size:11px;letter-spacing:.2em;color:var(--dim);text-transform:uppercase;text-align:center;max-width:80vw}
+  @media (max-width:700px){#tl .t{font-size:15px}#br,#reticle{display:none}#trace{left:16px;right:16px;width:auto;top:auto;bottom:90px;transform:none}}
+</style></head><body>
+
+<div id="boot"><div class="t">INITIALIZING MEMORY CORE</div><div class="line"><div id="bootbar"></div></div><div class="msg" id="bootmsg">linking to archive&hellip;</div></div>
+<div id="fx"></div><div id="sweep"></div>
+<div class="corner c1"></div><div class="corner c2"></div><div class="corner c3"></div><div class="corner c4"></div>
+<svg id="reticle" class="hud" viewBox="0 0 150 150"><g fill="none" stroke="#43f3ff" stroke-width="1">
+  <circle cx="75" cy="75" r="70" stroke-dasharray="2 9"/><circle cx="75" cy="75" r="56" stroke-opacity=".5"/>
+  <path d="M75 0v14M75 136v14M0 75h14M136 75h14"/>
+  <g id="retspin"><path d="M75 19a56 56 0 0 1 48 27" stroke-width="2.5"/><path d="M75 131a56 56 0 0 1-48-27" stroke-width="2.5"/></g></g></svg>
+
+<div id="tl" class="hud"><div class="t" id="title">LANG // MEMORY CORE</div>
+  <div class="sub">neural cartography &middot; <b>&#9679; live</b></div></div>
+<div id="tr" class="hud"><div class="t" id="clock">--:--:--</div><div id="date"></div><div>bearing <span id="bearing" style="color:var(--ink)">000.0&deg;</span></div><div id="layoutAge"></div></div>
+<div id="bl" class="hud">
+  <div>memories <span class="v" id="sMem">0</span></div>
+  <div>synaptic links <span class="v" id="sLinks">0</span></div>
+  <div>clusters <span class="v" id="sClus">0</span></div>
+  <div>mean salience <span class="v" id="sImp">0</span></div>
+  <div id="legend"></div>
+</div>
+<div id="br" class="hud"><div><b>drag</b> orbit &middot; <b>scroll</b> zoom &middot; <b>click</b> trace</div>
+  <div><b>space</b> pause &middot; <b>h</b> hud &middot; <b>f</b> fullscreen &middot; <b>esc</b> reset</div></div>
+<div id="trace"></div>
+<button id="back">&#9666; 2D map</button>
+
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
+import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
+import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
+import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
+
+const $ = id => document.getElementById(id);
+const BOT = new URLSearchParams(location.search).get('bot') || 'lang';
+const TOP_SIM = 2;              // keep in step with graph.html / graph_layout.py
+const PULSES = 900;             // strongest links that carry travelling light
+const SCENE_R = 100;            // the web is scaled to about this radius
+$('back').onclick = () => { location.href = '/graph?bot=' + encodeURIComponent(BOT); };
+$('title').textContent = BOT.toUpperCase() + ' // MEMORY CORE';
+
+const boot = (pct, msg) => { $('bootbar').style.width = pct + '%'; if (msg) $('bootmsg').textContent = msg; };
+const fail = msg => { boot(100, msg); $('bootbar').style.background = '#ff3f6c'; };
+
+// neon per memory type; anything unlisted cycles through the spare colours
+const NEON = {event: '#43f3ff', emotion: '#ff3fd2', creation: '#ffd24a', reflection: '#9d7bff', insight: '#9d7bff',
+              conversation: '#4dffb5', relationship: '#ff7a59', dream: '#7aa8ff', milestone: '#fff3a8'};
+const SPARE = ['#5cf2c8', '#ff9df0', '#b48cff', '#7cf0ff', '#ffb36b', '#9cff6b'];
+const typeCol = {}; let spare = 0;
+// The bulk type (event, ~93% of Lang's memories) is coloured by salience instead of by type, so the web isn't
+// one flat cyan: minor = deep blue, through cyan and violet, to hot magenta and gold for the most important.
+const RAMP = ['#1e5bff', '#2fd6ff', '#8f6bff', '#ff3fd2', '#ffd36b'].map(c => new THREE.Color(c));
+const ramp = k => { const x = Math.max(0, Math.min(0.999, k)) * (RAMP.length - 1), i = Math.floor(x);
+                    return RAMP[i].clone().lerp(RAMP[i + 1], x - i); };
+const colorFor = t => typeCol[t] || (typeCol[t] = NEON[t] || SPARE[spare++ % SPARE.length]);
+let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+
+// ---------- load ----------
+let data, layout;
+try {
+  boot(10, 'fetching memory archive…');
+  const lp = fetch('/static/graph_layout_' + encodeURIComponent(BOT) + '.json', {cache: 'no-cache'}).then(r => r.ok ? r.json() : null).catch(() => null);
+  const res = await fetch('/api/graph-data?bot=' + encodeURIComponent(BOT), {credentials: 'same-origin'});
+  if (!(res.headers.get('content-type') || '').includes('json')) { fail('not logged in: open the dashboard, log in, then reload'); throw 0; }
+  data = await res.json();
+  boot(45, 'resolving spatial lattice…');
+  layout = await lp;
+} catch (e) { if (e !== 0) fail('archive unreachable: ' + e); throw e; }
+if (!layout || !layout.pos3) { fail('no 3D layout yet: it is written by the nightly run (graph_layout.py ' + BOT + ')'); throw 0; }
+const P3 = layout.pos3, IMP = layout.imp || {};
+
+// memories that have a 3D spot (people / knowledge hubs aren't in the 3D layout)
+const mem = (data.nodes || []).filter(n => !n.is_person && !n.is_knowledge && P3[n.id]);
+const idx = new Map(mem.map((n, i) => [n.id, i]));
+// scale the layout to SCENE_R (98th-percentile radius), centred
+let cx = 0, cy = 0, cz = 0;
+mem.forEach(n => { const p = P3[n.id]; cx += p[0]; cy += p[1]; cz += p[2]; });
+cx /= mem.length; cy /= mem.length; cz /= mem.length;
+const rads = mem.map(n => { const p = P3[n.id]; return Math.hypot(p[0] - cx, p[1] - cy, p[2] - cz); }).sort((a, b) => a - b);
+const K = SCENE_R / (rads[Math.floor(rads.length * 0.98)] || 1);
+const pos = new Float32Array(mem.length * 3);
+mem.forEach((n, i) => { const p = P3[n.id]; pos[i * 3] = (p[0] - cx) * K; pos[i * 3 + 1] = (p[2] - cz) * K; pos[i * 3 + 2] = (p[1] - cy) * K; });
+const impK = n => { const v = IMP[n.id]; return v == null ? 0.35 : Math.max(0, Math.min(1, (v - 0.2) / 0.9)); };
+
+// links: every keyword link + each memory's TOP_SIM strongest similarity links (as on the 2D page)
+const raw = (data.links || []).filter(l => !l.kind && idx.has(l.from) && idx.has(l.to) && l.from !== l.to);
+const simBy = {};
+raw.forEach((l, i) => { if (l.mrole !== 'keyword') { (simBy[l.from] = simBy[l.from] || []).push(i); (simBy[l.to] = simBy[l.to] || []).push(i); } });
+const keepSim = new Set();
+Object.values(simBy).forEach(ix => ix.sort((a, b) => (+raw[b].value || 0) - (+raw[a].value || 0)).slice(0, TOP_SIM).forEach(i => keepSim.add(i)));
+const links = raw.filter((l, i) => l.mrole === 'keyword' || keepSim.has(i));
+const nbrs = mem.map(() => []);
+links.forEach(l => { const a = idx.get(l.from), b = idx.get(l.to); nbrs[a].push(b); nbrs[b].push(a); });
+boot(70, 'igniting ' + mem.length.toLocaleString() + ' memory nodes…');
+
+// ---------- renderer / scene ----------
+const renderer = new THREE.WebGLRenderer({antialias: true, powerPreference: 'high-performance'});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.setClearColor(0x01020a, 1);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x01020a, 0.0021);
+const camera = new THREE.PerspectiveCamera(52, innerWidth / innerHeight, 0.5, 6000);
+const HOME = new THREE.Vector3(0, SCENE_R * 0.55, SCENE_R * 2.55);
+camera.position.copy(HOME);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.dampingFactor = 0.06;
+controls.autoRotate = true; controls.autoRotateSpeed = 0.42;
+controls.minDistance = 8; controls.maxDistance = SCENE_R * 7;
+controls.enablePan = false;
+const U = {uTime: {value: 0}, uIntro: {value: 0}, uScale: {value: innerHeight * 0.5 * renderer.getPixelRatio()},
+           uHover: {value: -1}, uFocus: {value: 0}};
+
+// ---------- memories ----------
+const col = new Float32Array(mem.length * 3), size = new Float32Array(mem.length), phase = new Float32Array(mem.length),
+      delay = new Float32Array(mem.length), aidx = new Float32Array(mem.length), lit = new Float32Array(mem.length).fill(1);
+const tmpC = new THREE.Color(), WHITE = new THREE.Color('#ffffff');
+const typeCount = {};
+mem.forEach(n => { const t = String(n.node_type || 'memory').toLowerCase(); typeCount[t] = (typeCount[t] || 0) + 1; });
+const BULK = Object.entries(typeCount).sort((a, b) => b[1] - a[1])[0][0];
+mem.forEach((n, i) => {
+  const t = String(n.node_type || 'memory').toLowerCase();
+  const k = impK(n);
+  if (t === BULK) tmpC.copy(ramp(k)); else tmpC.set(colorFor(t));
+  tmpC.lerp(WHITE, 0.05 + 0.25 * k * k);
+  col[i * 3] = tmpC.r; col[i * 3 + 1] = tmpC.g; col[i * 3 + 2] = tmpC.b;
+  size[i] = 1.1 + 4.6 * Math.pow(k, 1.3) + Math.min(1.2, 0.18 * Math.log2(1 + nbrs[i].length));
+  phase[i] = rnd() * 6.283;
+  delay[i] = (1 - k) * 0.55 + rnd() * 0.25;     // the important ones ignite first
+  aidx[i] = i;
+});
+// Crowding: in the densest clusters hundreds of additive glows stack into a white blot, so each memory's glow
+// is scaled down by how many others share its neighbourhood (a 4-unit grid, counted with its 26 neighbours).
+const dens = new Float32Array(mem.length);
+{
+  const C = 4, cell = new Map(), key = (x, y, z) => x + ',' + y + ',' + z;
+  for (let i = 0; i < mem.length; i++) {
+    const k = key(Math.floor(pos[i * 3] / C), Math.floor(pos[i * 3 + 1] / C), Math.floor(pos[i * 3 + 2] / C));
+    cell.set(k, (cell.get(k) || 0) + 1);
+  }
+  for (let i = 0; i < mem.length; i++) {
+    const x = Math.floor(pos[i * 3] / C), y = Math.floor(pos[i * 3 + 1] / C), z = Math.floor(pos[i * 3 + 2] / C);
+    let c = 0;
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let d = -1; d <= 1; d++) c += cell.get(key(x + a, y + b, z + d)) || 0;
+    dens[i] = Math.max(0.03, Math.min(1, 2.6 / Math.pow(c, 0.65)));
+  }
+}
+const ng = new THREE.BufferGeometry();
+ng.setAttribute('aDens', new THREE.BufferAttribute(dens, 1));
+ng.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+ng.setAttribute('aColor', new THREE.BufferAttribute(col, 3));
+ng.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
+ng.setAttribute('aPhase', new THREE.BufferAttribute(phase, 1));
+ng.setAttribute('aDelay', new THREE.BufferAttribute(delay, 1));
+ng.setAttribute('aIdx', new THREE.BufferAttribute(aidx, 1));
+ng.setAttribute('aLit', new THREE.BufferAttribute(lit, 1));
+const INTRO_GLSL = `
+  uniform float uIntro;
+  vec3 introPos(vec3 p, float d) {
+    float t = clamp((uIntro - d) / 0.45, 0.0, 1.0);
+    t = t >= 1.0 ? 1.0 : 1.0 - pow(2.0, -10.0 * t);   // ease-out-expo: burst out of the core
+    return p * t;
+  }`;
+const nodeMat = new THREE.ShaderMaterial({
+  uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  vertexShader: INTRO_GLSL + `
+    uniform float uTime, uScale, uHover, uFocus;
+    attribute vec3 aColor; attribute float aSize, aPhase, aDelay, aIdx, aLit, aDens;
+    varying vec3 vCol; varying float vA;
+    void main() {
+      vec3 p = introPos(position, aDelay);
+      p += 0.35 * vec3(sin(uTime * 0.7 + aPhase), cos(uTime * 0.53 + aPhase * 1.3), sin(uTime * 0.61 + aPhase * 0.7));
+      vec4 mv = modelViewMatrix * vec4(p, 1.0);
+      float tw = 0.82 + 0.18 * sin(uTime * 2.1 + aPhase * 3.0);
+      float hov = abs(aIdx - uHover) < 0.5 ? 2.6 : 1.0;
+      float dimF = mix(1.0, mix(0.12, 1.0, aLit), uFocus);
+      gl_PointSize = aSize * tw * hov * uScale / -mv.z * mix(0.6, 1.0, dimF) * mix(0.55, 1.0, sqrt(aDens));
+      gl_Position = projectionMatrix * mv;
+      vCol = hov > 1.0 ? vec3(1.0) : aColor;
+      vA = smoothstep(aDelay, aDelay + 0.08, uIntro) * dimF * (hov > 1.0 ? 1.0 : mix(aDens, 1.0, uFocus * aLit));
+    }`,
+  fragmentShader: `
+    varying vec3 vCol; varying float vA;
+    void main() {
+      float d = length(gl_PointCoord - 0.5) * 2.0;
+      if (d > 1.0) discard;
+      float halo = pow(1.0 - d, 2.2);
+      float core = pow(1.0 - d, 9.0);
+      gl_FragColor = vec4(vCol * halo * 0.55 + vec3(1.0) * core * 0.45, (halo * 0.7 + core) * vA);
+    }`
+});
+{ const o = new THREE.Points(ng, nodeMat); o.frustumCulled = false; scene.add(o); }
+
+// ---------- links ----------
+const lden = new Float32Array(links.length * 2);
+const lpos = new Float32Array(links.length * 6), lcol = new Float32Array(links.length * 6), ldel = new Float32Array(links.length * 2),
+      llit = new Float32Array(links.length * 2).fill(1);
+links.forEach((l, j) => {
+  const a = idx.get(l.from), b = idx.get(l.to), w = Math.max(0.15, Math.min(1, +l.value || 0.5));
+  const kw = l.mrole === 'keyword' ? 1.0 : 0.7;
+  for (let e = 0; e < 2; e++) {
+    const n = e ? b : a;
+    lpos.set([pos[n * 3], pos[n * 3 + 1], pos[n * 3 + 2]], j * 6 + e * 3);
+    lcol.set([col[n * 3] * w * kw, col[n * 3 + 1] * w * kw, col[n * 3 + 2] * w * kw], j * 6 + e * 3);
+    ldel[j * 2 + e] = delay[n];
+    lden[j * 2 + e] = Math.min(dens[a], dens[b]);
+  }
+});
+const lg = new THREE.BufferGeometry();
+lg.setAttribute('position', new THREE.BufferAttribute(lpos, 3));
+lg.setAttribute('aColor', new THREE.BufferAttribute(lcol, 3));
+lg.setAttribute('aDelay', new THREE.BufferAttribute(ldel, 1));
+lg.setAttribute('aLit', new THREE.BufferAttribute(llit, 1));
+lg.setAttribute('aDens', new THREE.BufferAttribute(lden, 1));
+const linkMat = new THREE.ShaderMaterial({
+  uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  vertexShader: INTRO_GLSL + `
+    uniform float uFocus; attribute vec3 aColor; attribute float aDelay, aLit, aDens; varying vec3 vCol; varying float vA;
+    void main() {
+      vec3 p = introPos(position, aDelay);
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+      vCol = aColor;
+      vA = smoothstep(0.55, 1.0, uIntro) * mix(0.075 * aDens, mix(0.02 * aDens, 0.9, aLit), uFocus);
+    }`,
+  fragmentShader: `varying vec3 vCol; varying float vA; void main() { gl_FragColor = vec4(vCol, vA); }`
+});
+{ const o = new THREE.LineSegments(lg, linkMat); o.frustumCulled = false; scene.add(o); }
+
+// ---------- pulses along the strongest links ----------
+const strong = links.map((l, j) => [j, (+l.value || 0) * (l.mrole === 'keyword' ? 1.15 : 1)]).sort((a, b) => b[1] - a[1]).slice(0, PULSES);
+const pa = new Float32Array(strong.length * 3), pb = new Float32Array(strong.length * 3), pc = new Float32Array(strong.length * 3),
+      pph = new Float32Array(strong.length), psp = new Float32Array(strong.length);
+strong.forEach(([j], i) => {
+  pa.set(lpos.subarray(j * 6, j * 6 + 3), i * 3); pb.set(lpos.subarray(j * 6 + 3, j * 6 + 6), i * 3);
+  const a = idx.get(links[j].from); tmpC.setRGB(col[a * 3], col[a * 3 + 1], col[a * 3 + 2]).lerp(WHITE, 0.45);
+  pc.set([tmpC.r, tmpC.g, tmpC.b], i * 3);
+  pph[i] = rnd(); psp[i] = 0.12 + rnd() * 0.3;
+});
+const pg = new THREE.BufferGeometry();
+pg.setAttribute('position', new THREE.BufferAttribute(pa, 3));   // start point (also gives the bounding sphere)
+pg.setAttribute('aEnd', new THREE.BufferAttribute(pb, 3));
+pg.setAttribute('aColor', new THREE.BufferAttribute(pc, 3));
+pg.setAttribute('aPhase', new THREE.BufferAttribute(pph, 1));
+pg.setAttribute('aSpeed', new THREE.BufferAttribute(psp, 1));
+const pulseMat = new THREE.ShaderMaterial({
+  uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  vertexShader: `
+    uniform float uTime, uIntro, uScale, uFocus; attribute vec3 aEnd, aColor; attribute float aPhase, aSpeed;
+    varying vec3 vCol; varying float vA;
+    void main() {
+      float t = fract(uTime * aSpeed + aPhase);
+      vec4 mv = modelViewMatrix * vec4(mix(position, aEnd, t), 1.0);
+      gl_PointSize = 2.4 * uScale / -mv.z;
+      gl_Position = projectionMatrix * mv;
+      vCol = aColor; vA = smoothstep(0.85, 1.0, uIntro) * sin(t * 3.14159) * (1.0 - 0.8 * uFocus);
+    }`,
+  fragmentShader: `varying vec3 vCol; varying float vA;
+    void main() { float d = length(gl_PointCoord - 0.5) * 2.0; if (d > 1.0) discard;
+                  gl_FragColor = vec4(vCol, pow(1.0 - d, 2.5) * vA); }`
+});
+{ const o = new THREE.Points(pg, pulseMat); o.frustumCulled = false; scene.add(o); }
+
+// ---------- starfield + nebula haze ----------
+function cloud(n, rMin, rMax, sz, a, colors, spin) {
+  const p = new Float32Array(n * 3), c = new Float32Array(n * 3), s = new Float32Array(n), ph = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const u = rnd() * 2 - 1, th = rnd() * 6.283, r = rMin + (rMax - rMin) * Math.cbrt(rnd()), q = Math.sqrt(1 - u * u);
+    p.set([r * q * Math.cos(th), r * u * 0.8, r * q * Math.sin(th)], i * 3);
+    tmpC.set(colors[Math.floor(rnd() * colors.length)]); c.set([tmpC.r, tmpC.g, tmpC.b], i * 3);
+    s[i] = sz * (0.4 + rnd()); ph[i] = rnd() * 6.283;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('aColor', new THREE.BufferAttribute(c, 3));
+  g.setAttribute('aSize', new THREE.BufferAttribute(s, 1)); g.setAttribute('aPhase', new THREE.BufferAttribute(ph, 1));
+  const m = new THREE.ShaderMaterial({uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
+    vertexShader: `uniform float uTime, uScale, uIntro; attribute vec3 aColor; attribute float aSize, aPhase; varying vec3 vCol; varying float vA;
+      void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = aSize * uScale / -mv.z; gl_Position = projectionMatrix * mv;
+        vCol = aColor; vA = ${a.toFixed(3)} * (0.6 + 0.4 * sin(uTime * 0.8 + aPhase)) * smoothstep(0.0, 0.4, uIntro); }`,
+    fragmentShader: `varying vec3 vCol; varying float vA; void main() { float d = length(gl_PointCoord - 0.5) * 2.0; if (d > 1.0) discard;
+      gl_FragColor = vec4(vCol, pow(1.0 - d, 2.0) * vA); }`});
+  const pts = new THREE.Points(g, m); pts.userData.spin = spin; scene.add(pts); return pts;
+}
+const stars = cloud(5000, SCENE_R * 4, SCENE_R * 12, 3.5, 0.75, ['#ffffff', '#bfe9ff', '#ffd6f5', '#9fb7ff'], -0.006);
+const haze = cloud(60, SCENE_R * 0.2, SCENE_R * 1.3, 190, 0.006, ['#3a1d7a', '#0f4b6e', '#5a1460', '#1b2f7a'], 0.01);
+
+// ---------- holo rings + polar grid ----------
+const holo = new THREE.Group(); scene.add(holo);
+function ring(r, segs, color, opacity, dash) {
+  const pts = []; for (let i = 0; i <= segs; i++) { const a = i / segs * 6.283; pts.push(new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r)); }
+  const g = new THREE.BufferGeometry().setFromPoints(pts);
+  const m = dash ? new THREE.LineDashedMaterial({color, transparent: true, opacity, dashSize: dash, gapSize: dash * 1.6, blending: THREE.AdditiveBlending, depthWrite: false})
+                 : new THREE.LineBasicMaterial({color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false});
+  const l = new THREE.Line(g, m); if (dash) l.computeLineDistances(); return l;
+}
+const r1 = ring(SCENE_R * 1.32, 256, 0x43f3ff, 0.55, 3); r1.rotation.x = 0.38; holo.add(r1);
+const r2 = ring(SCENE_R * 1.42, 256, 0xff3fd2, 0.35, 9); r2.rotation.x = -0.52; r2.rotation.z = 0.4; holo.add(r2);
+const r3 = ring(SCENE_R * 1.18, 128, 0x9d7bff, 0.3); r3.rotation.z = 1.1; holo.add(r3);
+const grid = new THREE.Group(); grid.position.y = -SCENE_R * 1.25; scene.add(grid);
+for (let i = 1; i <= 6; i++) grid.add(ring(SCENE_R * 0.32 * i, 160, 0x43f3ff, 0.16 - i * 0.017));
+for (let i = 0; i < 24; i++) {
+  const a = i / 24 * 6.283, g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(Math.cos(a) * SCENE_R * 0.3, 0, Math.sin(a) * SCENE_R * 0.3),
+                                                                          new THREE.Vector3(Math.cos(a) * SCENE_R * 1.92, 0, Math.sin(a) * SCENE_R * 1.92)]);
+  grid.add(new THREE.Line(g, new THREE.LineBasicMaterial({color: 0x43f3ff, transparent: true, opacity: 0.07, blending: THREE.AdditiveBlending, depthWrite: false})));
+}
+[...holo.children, ...grid.children].forEach(o => { o.material.userData.base = o.material.opacity; o.material.opacity = 0; });
+
+// ---------- bloom ----------
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.85, 0.6, 0.12);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+// ---------- HUD ----------
+const imps = mem.map(impK);
+$('sMem').textContent = mem.length.toLocaleString();
+$('sLinks').textContent = links.length.toLocaleString();
+$('sImp').textContent = (imps.reduce((a, b) => a + b, 0) / Math.max(1, imps.length) * 100).toFixed(1) + '%';
+{ // clusters = connected groups of 2+ memories
+  const seen = new Uint8Array(mem.length); let c = 0;
+  for (let i = 0; i < mem.length; i++) {
+    if (seen[i] || !nbrs[i].length) continue; c++; const st = [i]; seen[i] = 1;
+    while (st.length) { const v = st.pop(); for (const w of nbrs[v]) if (!seen[w]) { seen[w] = 1; st.push(w); } }
+  }
+  $('sClus').textContent = c.toLocaleString();
+}
+$('legend').innerHTML = `<span style="grid-column:1/3">${BULK.replace(/_/g, ' ')} <b style="color:#d8f6ff;font-weight:400">${typeCount[BULK]}</b> by salience
+    <i style="display:inline-block;width:90px;height:6px;margin-left:8px;vertical-align:1px;border-radius:3px;background:linear-gradient(90deg,${RAMP.map(c => '#' + c.getHexString()).join(',')})"></i></span>`
+  + Object.entries(typeCount).filter(([t]) => t !== BULK).sort((a, b) => b[1] - a[1]).slice(0, 8)
+  .map(([t, k]) => `<span><i style="background:${colorFor(t)};box-shadow:0 0 8px ${colorFor(t)}"></i>${t.replace(/_/g, ' ')} <b style="color:#d8f6ff;font-weight:400">${k}</b></span>`).join('');
+if (layout.generated) $('layoutAge').textContent = 'lattice ' + new Date(layout.generated * 1000).toLocaleString([], {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'});
+const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+let typer = null;
+function showTrace(i) {
+  const n = mem[i], el = $('trace');
+  if (!n) { el.style.display = 'none'; clearInterval(typer); return; }
+  const k = impK(n), t = String(n.node_type || 'memory').toLowerCase();
+  const tc = t === BULK ? '#' + ramp(k).getHexString() : colorFor(t);
+  el.innerHTML = `<div class="h">memory trace &middot; ${esc(String(n.id).slice(0, 8))}</div>
+    <div class="k">class <span style="color:${tc}">${esc(t.replace(/_/g, ' '))}</span> &middot; links ${nbrs[i].length}</div>
+    <div class="k">salience ${(IMP[n.id] ?? 0).toFixed(2)}</div><div class="bar"><div style="width:${Math.round(k * 100)}%"></div></div>
+    <div class="txt" id="ttxt"></div>`;
+  el.style.display = 'block';
+  const full = String(n.title || n.label || ''); let c = 0; clearInterval(typer);
+  typer = setInterval(() => { c += 4; $('ttxt').textContent = full.slice(0, c) + (c < full.length ? '▌' : ''); if (c >= full.length) clearInterval(typer); }, 16);
+}
+
+// ---------- interaction: hover, click-to-trace, keys ----------
+const ray = new THREE.Raycaster(); ray.params.Points.threshold = 1.4;
+const mouse = new THREE.Vector2(9, 9); let hover = -1, focus = -1, lastMove = 0, idleSince = performance.now();
+const nodeObj = scene.children.find(o => o.isPoints && o.material === nodeMat);
+addEventListener('pointermove', e => { mouse.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); lastMove = performance.now(); });
+controls.addEventListener('start', () => { controls.autoRotate = false; });
+controls.addEventListener('end', () => { idleSince = performance.now(); });
+const flyFrom = new THREE.Vector3(), flyTo = new THREE.Vector3(), camFrom = new THREE.Vector3(), camTo = new THREE.Vector3();
+let flyT = 1;
+function flyToward(target, dist) {
+  flyFrom.copy(controls.target); flyTo.copy(target); camFrom.copy(camera.position);
+  const dir = camera.position.clone().sub(controls.target).normalize();
+  camTo.copy(target).addScaledVector(dir, dist); flyT = 0;
+}
+function setFocus(i) {
+  focus = i;
+  if (i < 0) { U.uFocus.value = 0; showTrace(hover); flyToward(new THREE.Vector3(), HOME.length()); return; }
+  const on = new Set([i, ...nbrs[i]]);
+  for (let k = 0; k < mem.length; k++) lit[k] = on.has(k) ? 1 : 0;
+  ng.attributes.aLit.needsUpdate = true;
+  links.forEach((l, j) => { const v = (idx.get(l.from) === i || idx.get(l.to) === i) ? 1 : 0; llit[j * 2] = v; llit[j * 2 + 1] = v; });
+  lg.attributes.aLit.needsUpdate = true;
+  U.uFocus.value = 1; showTrace(i);
+  flyToward(new THREE.Vector3(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]), 34);
+}
+let downAt = null;
+renderer.domElement.addEventListener('pointerdown', e => { downAt = [e.clientX, e.clientY]; });
+renderer.domElement.addEventListener('pointerup', e => {
+  if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;
+  setFocus(hover >= 0 ? hover : -1);
+});
+let paused = false;
+addEventListener('keydown', e => {
+  if (e.key === ' ') { paused = !paused; controls.autoRotate = !paused; e.preventDefault(); }
+  else if (e.key === 'h' || e.key === 'H') document.body.classList.toggle('nohud');
+  else if (e.key === 'f' || e.key === 'F') { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {}); }
+  else if (e.key === 'Escape') setFocus(-1);
+});
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
+  U.uScale.value = innerHeight * 0.5 * renderer.getPixelRatio();
+});
+
+// ---------- loop ----------
+boot(100, 'core online');
+setTimeout(() => { $('boot').style.opacity = 0; setTimeout(() => $('boot').remove(), 1300); }, 350);
+const clock = new THREE.Clock(); let intro0 = null, lastPick = 0;
+const pad = v => String(v).padStart(2, '0');
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, clock.getDelta());
+  U.uTime.value += dt;
+  if (intro0 === null) intro0 = now;
+  U.uIntro.value = Math.min(1.6, (now - intro0) / 4200 * 1.6);   // ~4s ignition, everything settled by 1.0+
+  const fade = Math.min(1, Math.max(0, (U.uIntro.value - 0.7) / 0.6));
+  [...holo.children, ...grid.children].forEach(o => { o.material.opacity = o.material.userData.base * fade; });
+  holo.rotation.y += dt * 0.05; r1.rotation.z += dt * 0.03; r2.rotation.y -= dt * 0.07; grid.rotation.y -= dt * 0.012;
+  stars.rotation.y += dt * stars.userData.spin; haze.rotation.y += dt * haze.userData.spin;
+  if (!paused && !controls.autoRotate && focus < 0 && now - idleSince > 6000) controls.autoRotate = true;
+  if (flyT < 1) {
+    flyT = Math.min(1, flyT + dt / 1.4); const e = 1 - Math.pow(1 - flyT, 3);
+    controls.target.lerpVectors(flyFrom, flyTo, e); camera.position.lerpVectors(camFrom, camTo, e);
+  }
+  controls.update(dt);   // dt: same rotation speed on a 60 Hz or a 144 Hz screen
+  if (now - lastPick > 45 && now - lastMove < 1500 && U.uIntro.value > 1) {
+    lastPick = now; ray.setFromCamera(mouse, camera);
+    const hit = ray.intersectObject(nodeObj, false).find(h => focus < 0 || lit[h.index]);
+    const h = hit ? hit.index : -1;
+    if (h !== hover) { hover = h; U.uHover.value = h; renderer.domElement.style.cursor = h >= 0 ? 'pointer' : ''; if (focus < 0) showTrace(h); }
+  }
+  const d = new Date();
+  $('clock').textContent = pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+  $('date').textContent = d.toLocaleDateString([], {year: 'numeric', month: 'short', day: '2-digit'});
+  const az = (Math.atan2(camera.position.x - controls.target.x, camera.position.z - controls.target.z) * 180 / Math.PI + 360) % 360;
+  $('bearing').innerHTML = az.toFixed(1).padStart(5, '0') + '&deg;';
+  $('retspin').setAttribute('transform', `rotate(${(U.uTime.value * 24) % 360} 75 75)`);
+  composer.render();
+}
+requestAnimationFrame(frame);
+</script></body></html>
