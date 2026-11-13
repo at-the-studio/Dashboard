@@ -132,17 +132,19 @@ def _fit_scale3(pos, half_extent):
     return {n: tuple((p[i] - c[i]) * k for i in range(3)) for n, p in pos.items()}
 
 
-def build(bot):
+def _load(bot):
+    """Memories + the links the page shows: (ids, imp, types, keep[(s, t, w, is_keyword)])."""
     env_path, default_db = ENVS[bot]
     env = dotenv_values(env_path)
     db = mysql.connector.connect(host=env.get('DB_HOST', 'localhost'), user=env.get('DB_USER', 'root'),
                                  password=env.get('DB_PASSWORD', ''), database=env.get('DB_NAME', default_db),
                                  port=int(env.get('DB_PORT', 3306)))
     cur = db.cursor()
-    cur.execute("SELECT id, importance FROM memory_nodes")
+    cur.execute("SELECT id, importance, node_type FROM memory_nodes")
     _rows = cur.fetchall()
     ids = [r[0] for r in _rows]
     imp = {r[0]: round(float(r[1] if r[1] is not None else 0.5), 2) for r in _rows}
+    types = {r[0]: (r[2] or 'memory').lower() for r in _rows}
     cur.execute("SELECT source_id, target_id, weight, edge_type FROM memory_edges")
     edges = cur.fetchall()
     db.close()
@@ -153,18 +155,50 @@ def build(bot):
         if s not in valid or t not in valid:
             continue
         if (et or '') == KW_ETYPE:
-            keep.append((s, t, float(w or 0.5)))
+            keep.append((s, t, float(w or 0.5), True))
         else:
             sim_by_node[s].append(i); sim_by_node[t].append(i)
     strong = set()
     for ix in sim_by_node.values():
         ix.sort(key=lambda i: float(edges[i][2] or 0), reverse=True)
         strong.update(ix[:TOP_SIM])
-    keep += [(edges[i][0], edges[i][1], float(edges[i][2] or 0.5)) for i in strong]
+    keep += [(edges[i][0], edges[i][1], float(edges[i][2] or 0.5), False) for i in strong]
+    return ids, imp, types, keep
 
+
+def write_embed(bot, ids, imp, types, keep, pos3, generated):
+    """static/graph_embed_<bot>.json: the PUBLIC data for the Hologram embed (2026-11-13, Myra wanted a live view
+    she can post places). /static/ is served without the dashboard login, so this holds structure only:
+    memory ids, types, importance, 3D positions and links. No content, no names, no people hubs.
+      ids: [id, ...]   t: [type index]   types: [name, ...]   imp: [importance]
+      p:   flat [x, y, z, x, y, z, ...] in pos3 units   l: flat [i, j, weight*100, keyword 0/1, ...]"""
+    if not pos3:
+        print(f"[GRAPH LAYOUT] {bot}: no 3D layout, embed file not written")
+        return
+    ids = [n for n in ids if n in pos3]
+    ix = {n: i for i, n in enumerate(ids)}
+    tnames = sorted({types.get(n, 'memory') for n in ids})
+    tix = {t: i for i, t in enumerate(tnames)}
+    p, l = [], []
+    for n in ids:
+        p.extend(round(float(v), 1) for v in pos3[n])
+    for s, t, w, kw in keep:
+        if s in ix and t in ix and s != t:
+            l.extend((ix[s], ix[t], int(round(max(0.05, min(1.0, w)) * 100)), 1 if kw else 0))
+    path = os.path.join(HERE, 'static', f'graph_embed_{bot}.json')
+    with open(path + '.tmp', 'w') as f:
+        json.dump({'generated': generated, 'bot': bot, 'ids': ids, 'types': tnames,
+                   't': [tix[types.get(n, 'memory')] for n in ids], 'imp': [imp.get(n, 0.5) for n in ids],
+                   'p': p, 'l': l}, f, separators=(',', ':'))
+    os.replace(path + '.tmp', path)
+    print(f"[GRAPH LAYOUT] {bot}: embed file {len(ids)} memories, {len(l) // 4} links -> {path}")
+
+
+def build(bot):
+    ids, imp, types, keep = _load(bot)
     g = nx.Graph()
     g.add_nodes_from(ids)
-    for s, t, w in keep:
+    for s, t, w, _kw in keep:
         g.add_edge(s, t, weight=max(0.05, w))
     t0 = time.time()
     half = 40 * max(10, len(ids)) ** 0.5
@@ -187,13 +221,26 @@ def build(bot):
             if pos3 else None)
     path = os.environ.get('GRAPH_LAYOUT_OUT') or os.path.join(HERE, 'static', f'graph_layout_{bot}.json')
     tmp = path + '.tmp'
+    generated = int(time.time())
     with open(tmp, 'w') as f:
         # pos: 2D (the page), pos3: 3D (Hologram mode; absent if d3 failed), imp: importance per memory
-        json.dump({'generated': int(time.time()), 'engine': engine, 'nodes': len(ids), 'links': len(keep),
+        json.dump({'generated': generated, 'engine': engine, 'nodes': len(ids), 'links': len(keep),
                    'pos': out, 'pos3': out3, 'imp': {str(k): v for k, v in imp.items()}}, f)
     os.replace(tmp, path)
     print(f"[GRAPH LAYOUT] {bot}: {len(ids)} memories, {len(keep)} links laid out in {time.time() - t0:.0f}s -> {path}")
+    if not os.environ.get('GRAPH_LAYOUT_OUT'):   # test runs write elsewhere; leave the public embed alone
+        write_embed(bot, ids, imp, types, keep, out3, generated)
+
+
+def embed_only(bot):
+    """Rewrite the embed file from the CURRENT layout file without re-running the 5-minute layout."""
+    with open(os.path.join(HERE, 'static', f'graph_layout_{bot}.json')) as f:
+        lay = json.load(f)
+    ids, imp, types, keep = _load(bot)
+    write_embed(bot, ids, imp, types, keep, lay.get('pos3'), lay.get('generated'))
 
 
 if __name__ == '__main__':
-    build(sys.argv[1] if len(sys.argv) > 1 else 'lang')
+    _args = [a for a in sys.argv[1:] if not a.startswith('--')]
+    _bot = _args[0] if _args else 'lang'
+    embed_only(_bot) if '--embed-only' in sys.argv else build(_bot)

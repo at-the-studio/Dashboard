@@ -17,7 +17,23 @@
     links     LineSegments, additive, faint
     pulses    Points travelling along the ~900 strongest links (position computed in the shader)
     stars, nebula haze, holo rings + polar grid, UnrealBloom on top
-  Memories added since last night's layout have no 3D spot yet and are left out until the next run.
+  Memories added since last night's layout are placed next to their 3 nearest memories (by embedding, from the
+  live feed below) until the next run lays them out properly.
+
+  LIVE + EMBED (2026-11-13). Myra wanted a live view she can post places, where memories he recalls fire off
+  pulses, new ones bloom in, and it follows his state. "make sure the live view is censored."
+    ?embed=1   public view: no login, no clicks, no memory text. Reads ONLY static/graph_embed_<bot>.json
+               (ids, types, importance, positions, links) and static/live_<bot>.json, never /api/graph-data.
+    ?hud=0     no text overlay at all (for a stream overlay)
+  Live (both modes) polls static/live_<bot>.json (graph_live.py, cron every minute) every 15 s and plays each event
+  DELAY seconds after it really happened, at its real time, so the rhythm of his recalls is kept:
+    recall      the memory flashes, light runs out along its links and on one hop further; memories recalled
+                together in one turn get a gold strand between them (one thought)
+    new memory  blooms in beside its nearest memories, which send light into it; a state_event memory (his
+                state moved) also sends a shockwave through the whole web
+    state       stress warms the rings red, quickens the pulses and the bloom; low coherence makes the web
+                jitter; high inhibition slows the turn. Bars at the bottom right show the three dials.
+  On load the last 10 minutes are replayed quickly so the page is never dead on arrival.
 -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -77,7 +93,18 @@
   #boot .line{width:min(420px,70vw);height:2px;background:rgba(67,243,255,.15);overflow:hidden}
   #boot .line div{height:100%;width:0;background:var(--cyan);box-shadow:0 0 12px var(--cyan);transition:width .4s}
   #boot .msg{font-size:11px;letter-spacing:.2em;color:var(--dim);text-transform:uppercase;text-align:center;max-width:80vw}
-  @media (max-width:700px){#tl .t{font-size:15px}#br,#reticle{display:none}#trace{left:16px;right:16px;width:auto;top:auto;bottom:90px;transform:none}}
+  #live{bottom:72px;right:26px;width:250px;text-align:right;line-height:1.65}
+  body.embed #live{bottom:22px}
+  #live .lh{font-family:Orbitron,sans-serif;font-size:10px;color:var(--cyan);letter-spacing:.24em;text-shadow:0 0 8px rgba(67,243,255,.6)}
+  #feed{min-height:60px;font-size:10px;margin-top:4px}
+  #feed div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .sb{display:flex;align-items:center;justify-content:flex-end;gap:10px;font-size:10px;margin-top:3px}
+  .sb i{display:block;width:110px;height:4px;background:rgba(67,243,255,.12)}
+  .sb i b{display:block;height:100%;transition:width 2s}
+  body.embed #back,body.embed #br,body.embed #trace{display:none!important}
+  @media (max-width:700px){#tl .t{font-size:15px}#br,#reticle{display:none}#trace{left:16px;right:16px;width:auto;top:auto;bottom:90px;transform:none}
+    #live{width:180px}.sb i{width:70px}}
+  @media (max-height:460px){#legend,#reticle,#br{display:none}#live{bottom:12px}#feed{min-height:0}}
 </style></head><body>
 
 <div id="boot"><div class="t">INITIALIZING MEMORY CORE</div><div class="line"><div id="bootbar"></div></div><div class="msg" id="bootmsg">linking to archive&hellip;</div></div>
@@ -100,6 +127,8 @@
 </div>
 <div id="br" class="hud"><div><b>drag</b> orbit &middot; <b>scroll</b> zoom &middot; <b>click</b> trace</div>
   <div><b>space</b> pause &middot; <b>h</b> hud &middot; <b>f</b> fullscreen &middot; <b>esc</b> reset</div></div>
+<div id="live" class="hud"><div class="lh">neural activity</div><div id="feed"><div>listening&hellip;</div></div>
+  <div class="lh" style="margin-top:10px">state</div><div id="stateBars"></div></div>
 <div id="trace"></div>
 <button id="back">&#9666; 2D map</button>
 
@@ -112,7 +141,13 @@ import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 
 const $ = id => document.getElementById(id);
-const BOT = new URLSearchParams(location.search).get('bot') || 'lang';
+const QS = new URLSearchParams(location.search);
+const BOT = QS.get('bot') || 'lang';
+const EMBED = QS.get('embed') === '1';     // public, read-only, no memory text (see the header)
+if (EMBED) document.body.classList.add('embed');
+if (QS.get('hud') === '0') document.body.classList.add('nohud');
+const ROOM = 320;               // room for memories formed after last night's layout (live feed lists up to 200)
+const DELAY = 90;               // seconds behind real time the live events play (cron 60 s + poll 15 s + margin)
 const TOP_SIM = 2;              // keep in step with graph.html / graph_layout.py
 const PULSES = 900;             // strongest links that carry travelling light
 const SCENE_R = 100;            // the web is scaled to about this radius
@@ -136,15 +171,32 @@ const colorFor = t => typeCol[t] || (typeCol[t] = NEON[t] || SPARE[spare++ % SPA
 let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
 
 // ---------- load ----------
-let data, layout;
+let data, layout, live0 = null;
+const LIVE_URL = '/static/live_' + encodeURIComponent(BOT) + '.json';
+const getLive = () => fetch(LIVE_URL, {cache: 'no-cache'}).then(r => r.ok ? r.json() : null).catch(() => null);
 try {
   boot(10, 'fetching memory archive…');
-  const lp = fetch('/static/graph_layout_' + encodeURIComponent(BOT) + '.json', {cache: 'no-cache'}).then(r => r.ok ? r.json() : null).catch(() => null);
-  const res = await fetch('/api/graph-data?bot=' + encodeURIComponent(BOT), {credentials: 'same-origin'});
-  if (!(res.headers.get('content-type') || '').includes('json')) { fail('not logged in: open the dashboard, log in, then reload'); throw 0; }
-  data = await res.json();
-  boot(45, 'resolving spatial lattice…');
-  layout = await lp;
+  const lv = getLive();
+  if (EMBED) {
+    // public structure only: ids, types, importance, positions, links (graph_layout.py write_embed)
+    const r = await fetch('/static/graph_embed_' + encodeURIComponent(BOT) + '.json', {cache: 'no-cache'});
+    if (!r.ok) { fail('no embed data yet: it is written by the nightly run'); throw 0; }
+    const e = await r.json(), pos3 = {}, imp = {};
+    data = {nodes: e.ids.map((id, i) => { pos3[id] = [e.p[i * 3], e.p[i * 3 + 1], e.p[i * 3 + 2]]; imp[id] = e.imp[i];
+                                          return {id, node_type: e.types[e.t[i]]}; }), links: []};
+    for (let k = 0; k < e.l.length; k += 4)
+      data.links.push({from: e.ids[e.l[k]], to: e.ids[e.l[k + 1]], value: e.l[k + 2] / 100, mrole: e.l[k + 3] ? 'keyword' : 'semantic'});
+    boot(45, 'resolving spatial lattice…');
+    layout = {pos3, imp, generated: e.generated};
+  } else {
+    const lp = fetch('/static/graph_layout_' + encodeURIComponent(BOT) + '.json', {cache: 'no-cache'}).then(r => r.ok ? r.json() : null).catch(() => null);
+    const res = await fetch('/api/graph-data?bot=' + encodeURIComponent(BOT), {credentials: 'same-origin'});
+    if (!(res.headers.get('content-type') || '').includes('json')) { fail('not logged in: open the dashboard, log in, then reload'); throw 0; }
+    data = await res.json();
+    boot(45, 'resolving spatial lattice…');
+    layout = await lp;
+  }
+  live0 = await lv;
 } catch (e) { if (e !== 0) fail('archive unreachable: ' + e); throw e; }
 if (!layout || !layout.pos3) { fail('no 3D layout yet: it is written by the nightly run (graph_layout.py ' + BOT + ')'); throw 0; }
 const P3 = layout.pos3, IMP = layout.imp || {};
@@ -152,13 +204,16 @@ const P3 = layout.pos3, IMP = layout.imp || {};
 // memories that have a 3D spot (people / knowledge hubs aren't in the 3D layout)
 const mem = (data.nodes || []).filter(n => !n.is_person && !n.is_knowledge && P3[n.id]);
 const idx = new Map(mem.map((n, i) => [n.id, i]));
+const titleOf = {};   // logged-in mode only: text for memories formed since the layout (the embed has none)
+if (!EMBED) (data.nodes || []).forEach(n => { if (!P3[n.id]) titleOf[n.id] = n; });
+const N0 = mem.length, CAP = N0 + ROOM;
 // scale the layout to SCENE_R (98th-percentile radius), centred
 let cx = 0, cy = 0, cz = 0;
 mem.forEach(n => { const p = P3[n.id]; cx += p[0]; cy += p[1]; cz += p[2]; });
 cx /= mem.length; cy /= mem.length; cz /= mem.length;
 const rads = mem.map(n => { const p = P3[n.id]; return Math.hypot(p[0] - cx, p[1] - cy, p[2] - cz); }).sort((a, b) => a - b);
 const K = SCENE_R / (rads[Math.floor(rads.length * 0.98)] || 1);
-const pos = new Float32Array(mem.length * 3);
+const pos = new Float32Array(CAP * 3);
 mem.forEach((n, i) => { const p = P3[n.id]; pos[i * 3] = (p[0] - cx) * K; pos[i * 3 + 1] = (p[2] - cz) * K; pos[i * 3 + 2] = (p[1] - cy) * K; });
 const impK = n => { const v = IMP[n.id]; return v == null ? 0.35 : Math.max(0, Math.min(1, (v - 0.2) / 0.9)); };
 
@@ -169,8 +224,9 @@ raw.forEach((l, i) => { if (l.mrole !== 'keyword') { (simBy[l.from] = simBy[l.fr
 const keepSim = new Set();
 Object.values(simBy).forEach(ix => ix.sort((a, b) => (+raw[b].value || 0) - (+raw[a].value || 0)).slice(0, TOP_SIM).forEach(i => keepSim.add(i)));
 const links = raw.filter((l, i) => l.mrole === 'keyword' || keepSim.has(i));
-const nbrs = mem.map(() => []);
-links.forEach(l => { const a = idx.get(l.from), b = idx.get(l.to); nbrs[a].push(b); nbrs[b].push(a); });
+const nbrs = mem.map(() => []), nodeLinks = mem.map(() => []);
+links.forEach((l, j) => { const a = idx.get(l.from), b = idx.get(l.to); nbrs[a].push(b); nbrs[b].push(a); nodeLinks[a].push(j); nodeLinks[b].push(j); });
+const CAPL = links.length + ROOM * 3;
 boot(70, 'igniting ' + mem.length.toLocaleString() + ' memory nodes…');
 
 // ---------- renderer / scene ----------
@@ -189,17 +245,23 @@ controls.enableDamping = true; controls.dampingFactor = 0.06;
 controls.autoRotate = true; controls.autoRotateSpeed = 0.42;
 controls.minDistance = 8; controls.maxDistance = SCENE_R * 7;
 controls.enablePan = false;
+if (EMBED) controls.enabled = false;   // a picture to post, not a thing to drive
 const U = {uTime: {value: 0}, uIntro: {value: 0}, uScale: {value: innerHeight * 0.5 * renderer.getPixelRatio()},
-           uHover: {value: -1}, uFocus: {value: 0}};
+           uHover: {value: -1}, uFocus: {value: 0},
+           // live: wobble size + its own clocks (rates follow his state; separate clocks so a rate change never jumps)
+           uWob: {value: 0.35}, uTw: {value: 0}, uPc: {value: 0},
+           uShockP: {value: new THREE.Vector3()}, uShockT: {value: -1e4}};
 
 // ---------- memories ----------
-const col = new Float32Array(mem.length * 3), size = new Float32Array(mem.length), phase = new Float32Array(mem.length),
-      delay = new Float32Array(mem.length), aidx = new Float32Array(mem.length), lit = new Float32Array(mem.length).fill(1);
+const col = new Float32Array(CAP * 3), size = new Float32Array(CAP), phase = new Float32Array(CAP),
+      delay = new Float32Array(CAP), aidx = new Float32Array(CAP), lit = new Float32Array(CAP).fill(1);
+// live: when each memory last flashed (uTime) + how hard; when it was born (-1e4 = always there)
+const aFlash = new Float32Array(CAP).fill(-1e4), aAmp = new Float32Array(CAP), aBorn = new Float32Array(CAP).fill(-1e4);
 const tmpC = new THREE.Color(), WHITE = new THREE.Color('#ffffff');
 const typeCount = {};
 mem.forEach(n => { const t = String(n.node_type || 'memory').toLowerCase(); typeCount[t] = (typeCount[t] || 0) + 1; });
 const BULK = Object.entries(typeCount).sort((a, b) => b[1] - a[1])[0][0];
-mem.forEach((n, i) => {
+function styleNode(n, i) {
   const t = String(n.node_type || 'memory').toLowerCase();
   const k = impK(n);
   if (t === BULK) tmpC.copy(ramp(k)); else tmpC.set(colorFor(t));
@@ -209,10 +271,11 @@ mem.forEach((n, i) => {
   phase[i] = rnd() * 6.283;
   delay[i] = (1 - k) * 0.55 + rnd() * 0.25;     // the important ones ignite first
   aidx[i] = i;
-});
+}
+mem.forEach(styleNode);
 // Crowding: in the densest clusters hundreds of additive glows stack into a white blot, so each memory's glow
 // is scaled down by how many others share its neighbourhood (a 4-unit grid, counted with its 26 neighbours).
-const dens = new Float32Array(mem.length);
+const dens = new Float32Array(CAP).fill(0.6);
 {
   const C = 4, cell = new Map(), key = (x, y, z) => x + ',' + y + ',' + z;
   for (let i = 0; i < mem.length; i++) {
@@ -235,6 +298,10 @@ ng.setAttribute('aPhase', new THREE.BufferAttribute(phase, 1));
 ng.setAttribute('aDelay', new THREE.BufferAttribute(delay, 1));
 ng.setAttribute('aIdx', new THREE.BufferAttribute(aidx, 1));
 ng.setAttribute('aLit', new THREE.BufferAttribute(lit, 1));
+ng.setAttribute('aFlash', new THREE.BufferAttribute(aFlash, 1));
+ng.setAttribute('aAmp', new THREE.BufferAttribute(aAmp, 1));
+ng.setAttribute('aBorn', new THREE.BufferAttribute(aBorn, 1));
+ng.setDrawRange(0, N0);
 const INTRO_GLSL = `
   uniform float uIntro;
   vec3 introPos(vec3 p, float d) {
@@ -245,20 +312,28 @@ const INTRO_GLSL = `
 const nodeMat = new THREE.ShaderMaterial({
   uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   vertexShader: INTRO_GLSL + `
-    uniform float uTime, uScale, uHover, uFocus;
-    attribute vec3 aColor; attribute float aSize, aPhase, aDelay, aIdx, aLit, aDens;
+    uniform float uTime, uScale, uHover, uFocus, uWob, uTw, uShockT; uniform vec3 uShockP;
+    attribute vec3 aColor; attribute float aSize, aPhase, aDelay, aIdx, aLit, aDens, aFlash, aAmp, aBorn;
     varying vec3 vCol; varying float vA;
     void main() {
       vec3 p = introPos(position, aDelay);
-      p += 0.35 * vec3(sin(uTime * 0.7 + aPhase), cos(uTime * 0.53 + aPhase * 1.3), sin(uTime * 0.61 + aPhase * 0.7));
+      p += uWob * vec3(sin(uTw * 0.7 + aPhase), cos(uTw * 0.53 + aPhase * 1.3), sin(uTw * 0.61 + aPhase * 0.7));
+      // live: recall flash (decays over ~2 s), birth bloom, and the state-shift shockwave rolling outward
+      float fl = uTime >= aFlash ? aAmp * exp(-(uTime - aFlash) * 1.1) : 0.0;
+      float bk = 1.0;
+      if (aBorn > -1000.0) { float ba = uTime - aBorn; bk = smoothstep(0.0, 1.2, ba); fl = max(fl, ba >= 0.0 ? 1.3 * exp(-ba * 0.55) : 0.0); }
+      float sa = uTime - uShockT, sd = (distance(position, uShockP) - sa * 42.0) / 6.0;
+      fl += sa > 0.0 ? 0.9 * exp(-sd * sd) * exp(-sa * 0.35) : 0.0;
+      fl = min(fl, 1.8);
       vec4 mv = modelViewMatrix * vec4(p, 1.0);
-      float tw = 0.82 + 0.18 * sin(uTime * 2.1 + aPhase * 3.0);
+      float tw = 0.82 + 0.18 * sin(uTw * 2.1 + aPhase * 3.0);
       float hov = abs(aIdx - uHover) < 0.5 ? 2.6 : 1.0;
       float dimF = mix(1.0, mix(0.12, 1.0, aLit), uFocus);
-      gl_PointSize = aSize * tw * hov * uScale / -mv.z * mix(0.6, 1.0, dimF) * mix(0.55, 1.0, sqrt(aDens));
+      gl_PointSize = aSize * tw * hov * uScale / -mv.z * mix(0.6, 1.0, dimF) * mix(0.55, 1.0, sqrt(aDens)) * (1.0 + 1.6 * fl) * bk;
       gl_Position = projectionMatrix * mv;
-      vCol = hov > 1.0 ? vec3(1.0) : aColor;
+      vCol = hov > 1.0 ? vec3(1.0) : mix(aColor, vec3(1.0), min(1.0, fl * 0.55));
       vA = smoothstep(aDelay, aDelay + 0.08, uIntro) * dimF * (hov > 1.0 ? 1.0 : mix(aDens, 1.0, uFocus * aLit));
+      vA = max(vA, min(1.0, fl) * smoothstep(0.9, 1.0, uIntro)) * bk;
     }`,
   fragmentShader: `
     varying vec3 vCol; varying float vA;
@@ -273,10 +348,10 @@ const nodeMat = new THREE.ShaderMaterial({
 { const o = new THREE.Points(ng, nodeMat); o.frustumCulled = false; scene.add(o); }
 
 // ---------- links ----------
-const lden = new Float32Array(links.length * 2);
-const lpos = new Float32Array(links.length * 6), lcol = new Float32Array(links.length * 6), ldel = new Float32Array(links.length * 2),
-      llit = new Float32Array(links.length * 2).fill(1);
-links.forEach((l, j) => {
+const lden = new Float32Array(CAPL * 2);
+const lpos = new Float32Array(CAPL * 6), lcol = new Float32Array(CAPL * 6), ldel = new Float32Array(CAPL * 2),
+      llit = new Float32Array(CAPL * 2).fill(1), lfl = new Float32Array(CAPL * 2).fill(-1e4), lborn = new Float32Array(CAPL * 2).fill(-1e4);
+function setLink(l, j) {
   const a = idx.get(l.from), b = idx.get(l.to), w = Math.max(0.15, Math.min(1, +l.value || 0.5));
   const kw = l.mrole === 'keyword' ? 1.0 : 0.7;
   for (let e = 0; e < 2; e++) {
@@ -285,23 +360,31 @@ links.forEach((l, j) => {
     lcol.set([col[n * 3] * w * kw, col[n * 3 + 1] * w * kw, col[n * 3 + 2] * w * kw], j * 6 + e * 3);
     ldel[j * 2 + e] = delay[n];
     lden[j * 2 + e] = Math.min(dens[a], dens[b]);
+    lborn[j * 2 + e] = Math.max(aBorn[a], aBorn[b]);
   }
-});
+}
+links.forEach(setLink);
 const lg = new THREE.BufferGeometry();
 lg.setAttribute('position', new THREE.BufferAttribute(lpos, 3));
 lg.setAttribute('aColor', new THREE.BufferAttribute(lcol, 3));
 lg.setAttribute('aDelay', new THREE.BufferAttribute(ldel, 1));
 lg.setAttribute('aLit', new THREE.BufferAttribute(llit, 1));
 lg.setAttribute('aDens', new THREE.BufferAttribute(lden, 1));
+lg.setAttribute('aFlash', new THREE.BufferAttribute(lfl, 1));
+lg.setAttribute('aBorn', new THREE.BufferAttribute(lborn, 1));
+lg.setDrawRange(0, links.length * 2);
 const linkMat = new THREE.ShaderMaterial({
   uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   vertexShader: INTRO_GLSL + `
-    uniform float uFocus; attribute vec3 aColor; attribute float aDelay, aLit, aDens; varying vec3 vCol; varying float vA;
+    uniform float uFocus, uTime; attribute vec3 aColor; attribute float aDelay, aLit, aDens, aFlash, aBorn; varying vec3 vCol; varying float vA;
     void main() {
       vec3 p = introPos(position, aDelay);
       gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
-      vCol = aColor;
-      vA = smoothstep(0.55, 1.0, uIntro) * mix(0.075 * aDens, mix(0.02 * aDens, 0.9, aLit), uFocus);
+      // live: a link lights up while the memory at either end is firing, and fades in with a new memory
+      float fl = uTime >= aFlash ? exp(-(uTime - aFlash) * 0.9) : 0.0;
+      float bk = aBorn > -1000.0 ? smoothstep(0.0, 1.5, uTime - aBorn) : 1.0;
+      vCol = mix(aColor, vec3(1.0), fl * 0.35) * (1.0 + 2.0 * fl);
+      vA = (smoothstep(0.55, 1.0, uIntro) * mix(0.075 * aDens, mix(0.02 * aDens, 0.9, aLit), uFocus) + 0.5 * fl) * bk;
     }`,
   fragmentShader: `varying vec3 vCol; varying float vA; void main() { gl_FragColor = vec4(vCol, vA); }`
 });
@@ -326,10 +409,10 @@ pg.setAttribute('aSpeed', new THREE.BufferAttribute(psp, 1));
 const pulseMat = new THREE.ShaderMaterial({
   uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   vertexShader: `
-    uniform float uTime, uIntro, uScale, uFocus; attribute vec3 aEnd, aColor; attribute float aPhase, aSpeed;
+    uniform float uPc, uIntro, uScale, uFocus; attribute vec3 aEnd, aColor; attribute float aPhase, aSpeed;
     varying vec3 vCol; varying float vA;
     void main() {
-      float t = fract(uTime * aSpeed + aPhase);
+      float t = fract(uPc * aSpeed + aPhase);
       vec4 mv = modelViewMatrix * vec4(mix(position, aEnd, t), 1.0);
       gl_PointSize = 2.4 * uScale / -mv.z;
       gl_Position = projectionMatrix * mv;
@@ -340,6 +423,35 @@ const pulseMat = new THREE.ShaderMaterial({
                   gl_FragColor = vec4(vCol, pow(1.0 - d, 2.5) * vA); }`
 });
 { const o = new THREE.Points(pg, pulseMat); o.frustumCulled = false; scene.add(o); }
+
+// ---------- live bursts: light shot from a firing memory to its neighbours (ring buffer, one draw call) ----------
+const BCAP = 3000;
+const ba = new Float32Array(BCAP * 3), bb = new Float32Array(BCAP * 3), bc = new Float32Array(BCAP * 3),
+      bt0 = new Float32Array(BCAP).fill(-1e4), bdur = new Float32Array(BCAP).fill(1);
+const bg = new THREE.BufferGeometry();
+bg.setAttribute('position', new THREE.BufferAttribute(ba, 3));
+bg.setAttribute('aEnd', new THREE.BufferAttribute(bb, 3));
+bg.setAttribute('aColor', new THREE.BufferAttribute(bc, 3));
+bg.setAttribute('aT0', new THREE.BufferAttribute(bt0, 1));
+bg.setAttribute('aDur', new THREE.BufferAttribute(bdur, 1));
+const burstMat = new THREE.ShaderMaterial({
+  uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  vertexShader: `
+    uniform float uTime, uScale; attribute vec3 aEnd, aColor; attribute float aT0, aDur; varying vec3 vCol; varying float vA;
+    void main() {
+      float k = (uTime - aT0) / aDur;
+      if (k < 0.0 || k > 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; vA = 0.0; vCol = vec3(0.0); return; }
+      float e = k * k * (3.0 - 2.0 * k);
+      vec4 mv = modelViewMatrix * vec4(mix(position, aEnd, e), 1.0);
+      gl_PointSize = 4.4 * uScale / -mv.z;
+      gl_Position = projectionMatrix * mv;
+      vCol = aColor; vA = sin(k * 3.14159);
+    }`,
+  fragmentShader: `varying vec3 vCol; varying float vA;
+    void main() { float d = length(gl_PointCoord - 0.5) * 2.0; if (d > 1.0) discard;
+                  gl_FragColor = vec4(vCol * (0.6 + 0.8 * pow(1.0 - d, 6.0)), pow(1.0 - d, 2.0) * vA); }`
+});
+{ const o = new THREE.Points(bg, burstMat); o.frustumCulled = false; scene.add(o); }
 
 // ---------- starfield + nebula haze ----------
 function cloud(n, rMin, rMax, sz, a, colors, spin) {
@@ -454,7 +566,7 @@ function setFocus(i) {
 let downAt = null;
 renderer.domElement.addEventListener('pointerdown', e => { downAt = [e.clientX, e.clientY]; });
 renderer.domElement.addEventListener('pointerup', e => {
-  if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;
+  if (EMBED || !downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;
   setFocus(hover >= 0 ? hover : -1);
 });
 let paused = false;
@@ -470,6 +582,148 @@ addEventListener('resize', () => {
   U.uScale.value = innerHeight * 0.5 * renderer.getPixelRatio();
 });
 
+// ---------- live: his recalls, new memories and state, from static/live_<bot>.json ----------
+let nDirty = false, lDirty = false, bDirty = false, geomDirty = false, bi = 0;
+const P = i => [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]];
+const dist = (i, j) => Math.hypot(pos[i * 3] - pos[j * 3], pos[i * 3 + 1] - pos[j * 3 + 1], pos[i * 3 + 2] - pos[j * 3 + 2]);
+const GOLD = new THREE.Color('#ffe9a8');
+function burst(a, b, t0, dur, c) {
+  const k = bi; bi = (bi + 1) % BCAP;
+  ba.set(a, k * 3); bb.set(b, k * 3); bc.set([c.r, c.g, c.b], k * 3); bt0[k] = t0; bdur[k] = dur; bDirty = true;
+}
+function flash(i, t, amp) {
+  // keep a stronger flash that is still going at time t
+  if (t >= aFlash[i] && aAmp[i] * Math.exp(-(t - aFlash[i]) * 1.1) > amp) return;
+  aFlash[i] = t; aAmp[i] = amp; nDirty = true;
+  for (const j of nodeLinks[i]) { lfl[j * 2] = t; lfl[j * 2 + 1] = t; }
+  lDirty = true;
+}
+function nodeCol(i, w) { return new THREE.Color(col[i * 3], col[i * 3 + 1], col[i * 3 + 2]).lerp(WHITE, w); }
+// one memory recalled: it flashes, light runs to each neighbour (which flashes softer), then one hop further
+function fire(i, t, strength) {
+  flash(i, t, 1.15 * strength);
+  const c1 = nodeCol(i, 0.5), c2 = nodeCol(i, 0.2).multiplyScalar(0.6);
+  for (const j of nbrs[i].slice(0, 14)) {
+    const d1 = 0.5 + dist(i, j) / 70;
+    burst(P(i), P(j), t, d1, c1); flash(j, t + d1, 0.5 * strength);
+    let n2 = 0;
+    for (const k of nbrs[j]) {
+      if (k === i) continue;
+      if (++n2 > 2) break;
+      const d2 = 0.5 + dist(j, k) / 70;
+      burst(P(j), P(k), t + d1, d2, c2); flash(k, t + d1 + d2, 0.22 * strength);
+    }
+  }
+}
+// a memory formed since last night's layout: placed beside its nearest memories (by embedding), or on the rim
+function addBorn(b, animate) {
+  const [id, , type, imp, near] = b;
+  if (idx.has(id)) { if (animate) fire(idx.get(id), U.uTime.value, 1.3); return; }
+  if (mem.length >= CAP) return;
+  const i = mem.length, t = U.uTime.value;
+  const nb = (near || []).map(x => idx.get(x)).filter(x => x !== undefined);
+  let p;
+  if (nb.length) {
+    p = [0, 0, 0]; nb.forEach(j => { p[0] += pos[j * 3]; p[1] += pos[j * 3 + 1]; p[2] += pos[j * 3 + 2]; });
+    p = p.map(v => v / nb.length + (rnd() - 0.5) * 6);
+  } else {
+    const u = rnd() * 2 - 1, th = rnd() * 6.283, q = Math.sqrt(1 - u * u), r = SCENE_R * 0.85;
+    p = [r * q * Math.cos(th), r * u, r * q * Math.sin(th)];
+  }
+  const tn = titleOf[id];
+  mem.push({id, node_type: type, title: tn ? tn.title : '', label: tn ? tn.label : ''});
+  idx.set(id, i); IMP[id] = imp; nbrs.push([]); nodeLinks.push([]);
+  pos.set(p, i * 3);
+  aBorn[i] = animate ? t : -1e4;
+  styleNode(mem[i], i); delay[i] = 0; dens[i] = 0.6;
+  for (const j of nb) {
+    const L = links.length; if (L >= CAPL) break;
+    links.push({from: id, to: mem[j].id, value: 0.5, mrole: 'semantic'});
+    nbrs[i].push(j); nbrs[j].push(i); nodeLinks[i].push(L); nodeLinks[j].push(L);
+    setLink(links[L], L);
+    if (animate) burst(P(j), P(i), t, 1.1, nodeCol(j, 0.5));
+  }
+  size[i] = 1.1 + 4.6 * Math.pow(impK(mem[i]), 1.3) + Math.min(1.2, 0.18 * Math.log2(1 + nb.length));
+  if (animate && type === 'state_event') { U.uShockP.value.set(p[0], p[1], p[2]); U.uShockT.value = t; }
+  ng.setDrawRange(0, mem.length); lg.setDrawRange(0, links.length * 2);
+  nDirty = lDirty = true; geomDirty = true;
+  $('sMem').textContent = mem.length.toLocaleString(); $('sLinks').textContent = links.length.toLocaleString();
+}
+// his state: three dials 0..1 relative to where he rests (the seeds)
+const mood = {s: 0, inc: 0, inh: 0}, moodT = {s: 0, inc: 0, inh: 0};
+const C_CYAN = new THREE.Color(0x43f3ff), C_MAG = new THREE.Color(0xff3fd2), C_VIO = new THREE.Color(0x9d7bff), C_RED = new THREE.Color(0xff3f5a);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+function setState(st, seeds) {
+  if (!st || !seeds) return;
+  moodT.s = clamp((st.stress - seeds.stress) / 0.5, 0, 1);
+  moodT.inc = clamp((seeds.coherence - st.coherence) / 0.5, 0, 1);
+  moodT.inh = clamp((st.inhibition - seeds.inhibition) / 0.35, -1, 1);
+  $('stateBars').innerHTML = [['stress', st.stress, '#ff3f6c'], ['coherence', st.coherence, '#43f3ff'], ['inhibition', st.inhibition, '#9d7bff']]
+    .map(([n, v, c]) => `<div class="sb"><span>${n}</span><i><b style="width:${Math.round(clamp(v, 0, 1) * 100)}%;background:${c};box-shadow:0 0 8px ${c}"></b></i></div>`).join('');
+}
+const feedLines = [], p2 = v => String(v).padStart(2, '0');
+function feed(epoch, txt, color) {
+  const d = new Date(epoch * 1000);
+  feedLines.unshift({txt: `${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())} &middot; ${txt}`, color});
+  feedLines.length = Math.min(feedLines.length, 5);
+  $('feed').innerHTML = feedLines.map((f, k) => `<div style="color:${f.color};opacity:${(1 - k * 0.17).toFixed(2)}">${f.txt}</div>`).join('');
+}
+// events play DELAY s after they happened, at their real spacing; the first fetch replays the last 10 min fast
+const seenEv = new Set();
+let queue = [], firstLive = true, skew = 0;
+function ingest(L) {
+  if (!L) { if (firstLive) $('feed').innerHTML = '<div>live feed offline</div>'; firstLive = false; return; }
+  const cn = Date.now() / 1000;
+  if (L.now > cn + 30 || L.now < cn - 900) skew = cn - L.now - 30;   // viewer's clock is off: trust the file's
+  setState(L.state, L.seeds);
+  const bornAt = new Map((L.born || []).map(b => [b[0], b[1]]));
+  const evs = [];
+  for (const b of L.born || []) {
+    if (seenEv.has('b' + b[0])) continue;
+    seenEv.add('b' + b[0]);
+    if (b[1] < L.now - L.window) addBorn(b, false);        // formed earlier today: just there
+    else evs.push({t: b[1], kind: 'born', b});
+  }
+  const byT = new Map();
+  for (const [id, t] of L.recalls || []) {
+    const k = 'r' + id + ':' + t;
+    if (seenEv.has(k)) continue;
+    seenEv.add(k);
+    if (bornAt.has(id) && Math.abs(bornAt.get(id) - t) < 15) continue;   // its own creation, not a recall
+    (byT.get(t) || byT.set(t, []).get(t)).push(id);
+  }
+  byT.forEach((ids, t) => evs.push({t, kind: 'recall', ids}));
+  evs.sort((a, b) => a.t - b.t);
+  if (firstLive && evs.length) {
+    const t0 = evs[0].t, span = Math.max(1, evs[evs.length - 1].t - t0);
+    evs.forEach(e => { e.at = cn + 5 + 22 * (e.t - t0) / span; });
+  } else {
+    evs.forEach((e, k) => { e.at = Math.max(e.t + skew + DELAY, cn + 0.4 * k); });
+  }
+  queue = queue.concat(evs).sort((a, b) => a.at - b.at);
+  if (firstLive && !evs.length) $('feed').innerHTML = '<div>listening&hellip;</div>';
+  firstLive = false;
+  if (seenEv.size > 20000) seenEv.clear();   // a week-long open tab: the window only reaches 10 min back anyway
+}
+function play(e) {
+  const t = U.uTime.value;
+  if (e.kind === 'born') {
+    const st = e.b[2] === 'state_event';
+    addBorn(e.b, true);
+    feed(e.t, st ? 'state shift' : 'new memory &middot; ' + esc(String(e.b[2]).replace(/_/g, ' ')), st ? '#ff3fd2' : '#ffd36b');
+    return;
+  }
+  const ix = e.ids.map(id => idx.get(id)).filter(i => i !== undefined);
+  if (!ix.length) return;
+  const strength = ix.length > 6 ? 0.8 : 1;
+  ix.forEach((i, k) => fire(i, t + k * 0.12, strength));
+  // recalled together in one turn = one thought: a gold strand through them
+  for (let k = 1; k < Math.min(ix.length, 9); k++) burst(P(ix[k - 1]), P(ix[k]), t + 0.25 + k * 0.18, 1.6, GOLD);
+  feed(e.t, 'recall &times;' + ix.length, '#43f3ff');
+}
+ingest(live0);
+setInterval(() => getLive().then(ingest), 15000);
+
 // ---------- loop ----------
 boot(100, 'core online');
 setTimeout(() => { $('boot').style.opacity = 0; setTimeout(() => $('boot').remove(), 1300); }, 350);
@@ -479,6 +733,25 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, clock.getDelta());
   U.uTime.value += dt;
+  // live: due events (after the ignition), his state eased in over ~7 s, then push changed buffers
+  if (U.uIntro.value > 1) { const cn = Date.now() / 1000; while (queue.length && queue[0].at <= cn) play(queue.shift()); }
+  for (const k in mood) mood[k] += (moodT[k] - mood[k]) * Math.min(1, dt * 0.15);
+  U.uWob.value = 0.35 + 2.4 * mood.inc;
+  U.uTw.value += dt * (1 + 1.5 * mood.inc + 0.8 * mood.s);
+  U.uPc.value += dt * (1 + 1.4 * mood.s);
+  bloom.strength = 0.85 + 0.5 * mood.s;
+  r1.material.color.copy(C_CYAN).lerp(C_RED, mood.s * 0.85);
+  r2.material.color.copy(C_MAG).lerp(C_RED, mood.s * 0.6);
+  r3.material.color.copy(C_VIO).lerp(C_RED, mood.s * 0.85);
+  for (const o of grid.children) o.material.color.copy(C_CYAN).lerp(C_RED, mood.s * 0.75);
+  controls.autoRotateSpeed = 0.42 * (1 - 0.35 * Math.max(0, mood.inh) + 0.35 * Math.max(0, -mood.inh)) * (1 + 0.6 * mood.s);
+  if (geomDirty) { for (const a of Object.values(ng.attributes)) a.needsUpdate = true; for (const a of Object.values(lg.attributes)) a.needsUpdate = true; }
+  else {
+    if (nDirty) { ng.attributes.aFlash.needsUpdate = true; ng.attributes.aAmp.needsUpdate = true; }
+    if (lDirty) lg.attributes.aFlash.needsUpdate = true;
+  }
+  if (bDirty) for (const a of Object.values(bg.attributes)) a.needsUpdate = true;
+  nDirty = lDirty = bDirty = geomDirty = false;
   if (intro0 === null) intro0 = now;
   U.uIntro.value = Math.min(1.6, (now - intro0) / 4200 * 1.6);   // ~4s ignition, everything settled by 1.0+
   const fade = Math.min(1, Math.max(0, (U.uIntro.value - 0.7) / 0.6));
@@ -491,7 +764,7 @@ function frame(now) {
     controls.target.lerpVectors(flyFrom, flyTo, e); camera.position.lerpVectors(camFrom, camTo, e);
   }
   controls.update(dt);   // dt: same rotation speed on a 60 Hz or a 144 Hz screen
-  if (now - lastPick > 45 && now - lastMove < 1500 && U.uIntro.value > 1) {
+  if (!EMBED && now - lastPick > 45 && now - lastMove < 1500 && U.uIntro.value > 1) {
     lastPick = now; ray.setFromCamera(mouse, camera);
     const hit = ray.intersectObject(nodeObj, false).find(h => focus < 0 || lit[h.index]);
     const h = hit ? hit.index : -1;
