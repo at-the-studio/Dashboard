@@ -492,8 +492,8 @@ function ring(r, segs, color, opacity, dash) {
                  : new THREE.LineBasicMaterial({color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false});
   const l = new THREE.Line(g, m); if (dash) l.computeLineDistances(); return l;
 }
-const r1 = ring(SCENE_R * 1.32, 256, 0x43f3ff, 0.55, 3); r1.rotation.x = 0.38; holo.add(r1);
-const r2 = ring(SCENE_R * 1.42, 256, 0xff3fd2, 0.35, 9); r2.rotation.x = -0.52; r2.rotation.z = 0.4; holo.add(r2);
+const r1 = ring(SCENE_R * 1.32, 256, 0x43f3ff, 0.55);   // solid (Myra 2026-11-14: no dotted rings) r1.rotation.x = 0.38; holo.add(r1);
+const r2 = ring(SCENE_R * 1.42, 256, 0xff3fd2, 0.35); r2.rotation.x = -0.52; r2.rotation.z = 0.4; holo.add(r2);
 const r3 = ring(SCENE_R * 1.18, 128, 0x9d7bff, 0.3); r3.rotation.z = 1.1; holo.add(r3);
 const grid = new THREE.Group(); grid.position.y = -SCENE_R * 1.25; scene.add(grid);
 for (let i = 1; i <= 6; i++) grid.add(ring(SCENE_R * 0.32 * i, 160, 0x43f3ff, 0.16 - i * 0.017));
