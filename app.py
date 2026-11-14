@@ -555,14 +555,45 @@ def require_login():
         return redirect("/login")
 
 
+# Login lockout (2026-11-14, Myra): 5 wrong passwords from one address locks that address out for 15 min.
+# The public tunnel (cloudflared) connects from loopback, so the real visitor is CF-Connecting-IP there;
+# anything not from loopback (tailscale, LAN) is keyed on its own address and the header is ignored.
+LOGIN_MAX_FAILS = 5
+LOGIN_LOCK_S = 15 * 60
+_login_fails = {}   # ip -> [fail count, window start epoch]
+_login_fails_lock = threading.Lock()
+
+
+def _client_ip():
+    ip = request.remote_addr or "?"
+    if ip in ("127.0.0.1", "::1"):
+        ip = request.headers.get("CF-Connecting-IP", ip).strip()
+    return ip
+
+
 @app.route("/login", methods=["GET", "POST"])
 def login():
     error = ""
     if request.method == "POST":
-        if request.form.get("password") == DASHBOARD_PASSWORD:
+        ip, now = _client_ip(), time.time()
+        with _login_fails_lock:
+            for k in [k for k, v in _login_fails.items() if now - v[1] > LOGIN_LOCK_S]:
+                del _login_fails[k]
+            fails, since = _login_fails.get(ip, [0, now])
+        if fails >= LOGIN_MAX_FAILS:
+            mins = max(1, int((LOGIN_LOCK_S - (now - since)) // 60) + 1)
+            error = f"Too many wrong passwords. Try again in {mins} min."
+        elif request.form.get("password") == DASHBOARD_PASSWORD:
+            with _login_fails_lock:
+                _login_fails.pop(ip, None)
             session["authenticated"] = True
             return redirect("/")
-        error = "Wrong password"
+        else:
+            with _login_fails_lock:
+                f, t0 = _login_fails.get(ip, [0, now])
+                _login_fails[ip] = [f + 1, t0]
+            print(f"[LOGIN] wrong password from {ip} ({f + 1}/{LOGIN_MAX_FAILS})")
+            error = "Wrong password"
     return f"""<!DOCTYPE html>
 <html><head>
 <title>Dashboard Login</title>
