@@ -2,41 +2,6 @@
 <html lang="en"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Memory Core</title>
-<!--
-  🔹---💠---🔹•MEMORY GRAPH — HOLOGRAM MODE (2026-11-12)•🔹---💠---🔹
-  Myra: "a mode that looks super scifi and futuristic ... where it just slowly rotates the whole thing looking
-  all cool and 3D". Opened from the ✦ Hologram button on /graph.
-
-  Positions come from graph_layout_<bot>.json → pos3 (the nightly importance physics run in 3D, seeded from the
-  2D map so clusters line up between the two views). Text, types and links come from /api/graph-data (needs
-  the dashboard login). Same links the 2D page shows by default: every keyword link + each memory's 2 strongest
-  similarity links.
-
-  Drawn with three.js as a handful of big buffers (one draw call each), not one object per memory:
-    memories  Points, glow sprite shader; size + brightness from importance; twinkle; ignite-from-the-core intro
-    links     LineSegments, additive, faint
-    pulses    Points travelling along the ~900 strongest links (position computed in the shader)
-    stars, nebula haze, holo rings + polar grid, UnrealBloom on top
-  Memories added since last night's layout are placed next to their 3 nearest memories (by embedding, from the
-  live feed below) until the next run lays them out properly.
-
-  LIVE + EMBED (2026-11-13). Myra wanted a live view she can post places, where memories he recalls fire off
-  pulses, new ones bloom in, and it follows his state. "make sure the live view is censored."
-    ?embed=1   public view: no login, no clicks, no memory text. Reads ONLY static/graph_embed_<bot>.json
-               (ids, types, importance, positions, links) and static/live_<bot>.json, never /api/graph-data.
-    ?hud=0     no text overlay at all (for a stream overlay)
-  Live (both modes) polls static/live_<bot>.json (graph_live.py, cron every minute) every 15 s and plays each event
-  DELAY seconds after it really happened, at its real time, so the rhythm of his recalls is kept:
-    recall      the memory flashes, light runs out along its links and on one hop further; memories recalled
-                together in one turn get a gold strand between them (one thought)
-    new memory  blooms in beside its nearest memories, which send light into it; a state_event memory (his
-                state moved) also sends a shockwave through the whole web
-    core        every reply (each one runs on his character): the centre reticle pulses and a wave runs out
-                from the middle of the web
-    state       stress warms the rings red, quickens the pulses and the bloom; low coherence makes the web
-                jitter; high inhibition slows the turn. Bars at the bottom right show the three dials.
-  On load the last 10 minutes are replayed quickly so the page is never dead on arrival.
--->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Share+Tech+Mono&display=swap" rel="stylesheet">
@@ -101,14 +66,12 @@
   body.embed #live{bottom:22px}
   #reticle.pulse{animation:corePulse 2.2s ease-out}
   #reticle.pulseMyra{animation:corePulseMyra 2.2s ease-out}
-  /* per-person colour (graph_live.py PULSE_COLORS): the page sets --pc on the reticle before adding the class */
   #reticle.pulseUser{animation:corePulseUser 2.2s ease-out}
   #reticle.pulseUser > g{animation:ringUser 2.2s ease-out}
   @keyframes ringUser{0%,55%{stroke:var(--pc);stroke-width:2.2}100%{stroke:#43f3ff;stroke-width:1}}
   @keyframes corePulseUser{0%{opacity:.35;transform:scale(1);filter:none}
     12%{opacity:1;transform:scale(1.35);filter:drop-shadow(0 0 14px var(--pc)) drop-shadow(0 0 28px var(--pc))}
     100%{opacity:.35;transform:scale(1);filter:none}}
-  /* the circle itself changes colour, not just its glow (Myra: "i want the literal circle to turn pink") */
   #reticle.pulse > g{animation:ringGreen 2.2s ease-out}
   #reticle.pulseMyra > g{animation:ringPink 2.2s ease-out}
   @keyframes ringPink{0%,55%{stroke:#ff4fd8;stroke-width:2.2}100%{stroke:#43f3ff;stroke-width:1}}
@@ -129,7 +92,6 @@
   @media (max-width:700px){#tl .t{font-size:15px}#br,#reticle{display:none}#trace{left:16px;right:16px;width:auto;top:auto;bottom:90px;transform:none}
     #live{width:180px}.sb i{width:70px}}
   @media (max-height:460px){#legend,#reticle,#br{display:none}#live{bottom:12px}#feed{min-height:0}}
-  /* ---- embed HUD (Myra 2026-11-14 mock-up): title box top-left, stacked boxes down the right, bigger text ---- */
   #eTitle,#eCol,#eCtl{display:none}
   body.embed #eCtl{display:block;position:fixed;bottom:18px;left:18px;z-index:6;pointer-events:none}
   body.nohud #eCtl{opacity:0}
@@ -207,44 +169,37 @@ import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 const $ = id => document.getElementById(id);
 const QS = new URLSearchParams(location.search);
 const BOT = QS.get('bot') || 'lang';
-const EMBED = QS.get('embed') === '1';     // public, read-only, no memory text (see the header)
+const EMBED = QS.get('embed') === '1';
 if (EMBED) document.body.classList.add('embed');
 if (QS.get('hud') === '0') document.body.classList.add('nohud');
 if (EMBED) {
-  // embed HUD: move the live elements (still updated by the same code) into the boxed layout
   $('eName').textContent = BOT === 'lang' ? 'LANG MODELLE' : BOT.toUpperCase();
   $('eTime').append($('clock'), $('date'));
   $('eMem').append($('sMem')); $('eLinks').append($('sLinks'));
   $('eKey').append($('key')); $('eAct').append($('feed'));
 }
 
-const ROOM = 320;               // room for memories formed after last night's layout (live feed lists up to 200)
-let DELAY = 35;                 // seconds behind real time events play: 35 when only polling (cron 15 s + poll 15 s + margin),
-                                // 3 while the push stream is connected (the dashboard pings within ~1 s of a change)
-const TOP_SIM = 2;              // keep in step with graph.html / graph_layout.py
-const PULSES = 900;             // strongest links that carry travelling light
-const SCENE_R = 100;            // the web is scaled to about this radius
+const ROOM = 320;
+let DELAY = 35;
+const TOP_SIM = 2;
+const PULSES = 900;
+const SCENE_R = 100;
 $('back').onclick = () => { location.href = '/graph?bot=' + encodeURIComponent(BOT); };
 $('title').textContent = BOT.toUpperCase() + (EMBED ? ' MEMORY' : ' // MEMORY CORE');
 
 const boot = (pct, msg) => { $('bootbar').style.width = pct + '%'; if (msg) $('bootmsg').textContent = msg; };
 const fail = msg => { boot(100, msg); $('bootbar').style.background = '#ff3f6c'; };
 
-// neon per memory type; anything unlisted cycles through the spare colours
 const NEON = {event: '#43f3ff', emotion: '#ff3fd2', creation: '#ffd24a', reflection: '#9d7bff', insight: '#9d7bff',
               conversation: '#4dffb5', relationship: '#ff7a59', dream: '#7aa8ff', milestone: '#fff3a8'};
 const SPARE = ['#5cf2c8', '#ff9df0', '#b48cff', '#7cf0ff', '#ffb36b', '#9cff6b'];
 const typeCol = {}; let spare = 0;
-// The bulk type (event, ~93% of Lang's memories) is coloured by salience instead of by type, so the web isn't
-// one flat colour: minor = white, through pale blue to blue, and gold for the most important.
-// (Myra 2026-11-14: low ones white, the old magenta ones blue, keep the yellow ones yellow. Was blue/cyan/violet/magenta/gold.)
 const RAMP = ['#dfe7ef', '#ffffff', '#9cc4ff', '#2f7bff', '#ffd36b'].map(c => new THREE.Color(c));
 const ramp = k => { const x = Math.max(0, Math.min(0.999, k)) * (RAMP.length - 1), i = Math.floor(x);
                     return RAMP[i].clone().lerp(RAMP[i + 1], x - i); };
 const colorFor = t => typeCol[t] || (typeCol[t] = NEON[t] || SPARE[spare++ % SPARE.length]);
 let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
 
-// ---------- load ----------
 let data, layout, live0 = null;
 const LIVE_URL = '/static/live_' + encodeURIComponent(BOT) + '.json';
 const getLive = () => fetch(LIVE_URL, {cache: 'no-cache'}).then(r => r.ok ? r.json() : null).catch(() => null);
@@ -252,7 +207,6 @@ try {
   boot(10, 'fetching memory archive…');
   const lv = getLive();
   if (EMBED) {
-    // public structure only: ids, types, importance, positions, links (graph_layout.py write_embed)
     const r = await fetch('/static/graph_embed_' + encodeURIComponent(BOT) + '.json', {cache: 'no-cache'});
     if (!r.ok) { fail('no embed data yet: it is written by the nightly run'); throw 0; }
     const e = await r.json(), pos3 = {}, imp = {};
@@ -275,13 +229,11 @@ try {
 if (!layout || !layout.pos3) { fail('no 3D layout yet: it is written by the nightly run (graph_layout.py ' + BOT + ')'); throw 0; }
 const P3 = layout.pos3, IMP = layout.imp || {};
 
-// memories that have a 3D spot (people / knowledge hubs aren't in the 3D layout)
 const mem = (data.nodes || []).filter(n => !n.is_person && !n.is_knowledge && P3[n.id]);
 const idx = new Map(mem.map((n, i) => [n.id, i]));
-const titleOf = {};   // logged-in mode only: text for memories formed since the layout (the embed has none)
+const titleOf = {};
 if (!EMBED) (data.nodes || []).forEach(n => { if (!P3[n.id]) titleOf[n.id] = n; });
 const N0 = mem.length, CAP = N0 + ROOM;
-// scale the layout to SCENE_R (98th-percentile radius), centred
 let cx = 0, cy = 0, cz = 0;
 mem.forEach(n => { const p = P3[n.id]; cx += p[0]; cy += p[1]; cz += p[2]; });
 cx /= mem.length; cy /= mem.length; cz /= mem.length;
@@ -291,7 +243,6 @@ const pos = new Float32Array(CAP * 3);
 mem.forEach((n, i) => { const p = P3[n.id]; pos[i * 3] = (p[0] - cx) * K; pos[i * 3 + 1] = (p[2] - cz) * K; pos[i * 3 + 2] = (p[1] - cy) * K; });
 const impK = n => { const v = IMP[n.id]; return v == null ? 0.35 : Math.max(0, Math.min(1, (v - 0.2) / 0.9)); };
 
-// links: every keyword link + each memory's TOP_SIM strongest similarity links (as on the 2D page)
 const raw = (data.links || []).filter(l => !l.kind && idx.has(l.from) && idx.has(l.to) && l.from !== l.to);
 const simBy = {};
 raw.forEach((l, i) => { if (l.mrole !== 'keyword') { (simBy[l.from] = simBy[l.from] || []).push(i); (simBy[l.to] = simBy[l.to] || []).push(i); } });
@@ -303,7 +254,6 @@ links.forEach((l, j) => { const a = idx.get(l.from), b = idx.get(l.to); nbrs[a].
 const CAPL = links.length + ROOM * 3;
 boot(70, 'igniting ' + mem.length.toLocaleString() + ' memory nodes…');
 
-// ---------- renderer / scene ----------
 const renderer = new THREE.WebGLRenderer({antialias: true, powerPreference: 'high-performance'});
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
@@ -319,17 +269,14 @@ controls.enableDamping = true; controls.dampingFactor = 0.06;
 controls.autoRotate = true; controls.autoRotateSpeed = 0.42;
 controls.minDistance = 8; controls.maxDistance = SCENE_R * 7;
 controls.enablePan = false;
-if (EMBED) controls.enablePan = true;   // public view: viewers can orbit, zoom and pan, but not click into memories (pick handler returns on EMBED)
+if (EMBED) controls.enablePan = true;
 const U = {uTime: {value: 0}, uIntro: {value: 0}, uScale: {value: innerHeight * 0.5 * renderer.getPixelRatio()},
            uHover: {value: -1}, uFocus: {value: 0},
-           // live: wobble size + its own clocks (rates follow his state; separate clocks so a rate change never jumps)
            uWob: {value: 0.35}, uTw: {value: 0}, uPc: {value: 0},
            uShockP: {value: new THREE.Vector3()}, uShockT: {value: -1e4}};
 
-// ---------- memories ----------
 const col = new Float32Array(CAP * 3), size = new Float32Array(CAP), phase = new Float32Array(CAP),
       delay = new Float32Array(CAP), aidx = new Float32Array(CAP), lit = new Float32Array(CAP).fill(1);
-// live: when each memory last flashed (uTime) + how hard; when it was born (-1e4 = always there)
 const aFlash = new Float32Array(CAP).fill(-1e4), aAmp = new Float32Array(CAP), aBorn = new Float32Array(CAP).fill(-1e4);
 const tmpC = new THREE.Color(), WHITE = new THREE.Color('#ffffff');
 const typeCount = {};
@@ -343,12 +290,10 @@ function styleNode(n, i) {
   col[i * 3] = tmpC.r; col[i * 3 + 1] = tmpC.g; col[i * 3 + 2] = tmpC.b;
   size[i] = 1.1 + 4.6 * Math.pow(k, 1.3) + Math.min(1.2, 0.18 * Math.log2(1 + nbrs[i].length));
   phase[i] = rnd() * 6.283;
-  delay[i] = (1 - k) * 0.55 + rnd() * 0.25;     // the important ones ignite first
+  delay[i] = (1 - k) * 0.55 + rnd() * 0.25;
   aidx[i] = i;
 }
 mem.forEach(styleNode);
-// Crowding: in the densest clusters hundreds of additive glows stack into a white blot, so each memory's glow
-// is scaled down by how many others share its neighbourhood (a 4-unit grid, counted with its 26 neighbours).
 const dens = new Float32Array(CAP).fill(0.6);
 {
   const C = 4, cell = new Map(), key = (x, y, z) => x + ',' + y + ',' + z;
@@ -380,7 +325,7 @@ const INTRO_GLSL = `
   uniform float uIntro;
   vec3 introPos(vec3 p, float d) {
     float t = clamp((uIntro - d) / 0.45, 0.0, 1.0);
-    t = t >= 1.0 ? 1.0 : 1.0 - pow(2.0, -10.0 * t);   // ease-out-expo: burst out of the core
+    t = t >= 1.0 ? 1.0 : 1.0 - pow(2.0, -10.0 * t);
     return p * t;
   }`;
 const nodeMat = new THREE.ShaderMaterial({
@@ -392,7 +337,6 @@ const nodeMat = new THREE.ShaderMaterial({
     void main() {
       vec3 p = introPos(position, aDelay);
       p += uWob * vec3(sin(uTw * 0.7 + aPhase), cos(uTw * 0.53 + aPhase * 1.3), sin(uTw * 0.61 + aPhase * 0.7));
-      // live: recall flash (decays over ~2 s), birth bloom, and the state-shift shockwave rolling outward
       float fl = uTime >= aFlash ? aAmp * exp(-(uTime - aFlash) * 1.1) : 0.0;
       float bk = 1.0;
       if (aBorn > -1000.0) { float ba = uTime - aBorn; bk = smoothstep(0.0, 1.2, ba); fl = max(fl, ba >= 0.0 ? 1.3 * exp(-ba * 0.55) : 0.0); }
@@ -421,7 +365,6 @@ const nodeMat = new THREE.ShaderMaterial({
 });
 { const o = new THREE.Points(ng, nodeMat); o.frustumCulled = false; scene.add(o); }
 
-// ---------- links ----------
 const lden = new Float32Array(CAPL * 2);
 const lpos = new Float32Array(CAPL * 6), lcol = new Float32Array(CAPL * 6), ldel = new Float32Array(CAPL * 2),
       llit = new Float32Array(CAPL * 2).fill(1), lfl = new Float32Array(CAPL * 2).fill(-1e4), lborn = new Float32Array(CAPL * 2).fill(-1e4);
@@ -454,7 +397,6 @@ const linkMat = new THREE.ShaderMaterial({
     void main() {
       vec3 p = introPos(position, aDelay);
       gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
-      // live: a link lights up while the memory at either end is firing, and fades in with a new memory
       float fl = uTime >= aFlash ? exp(-(uTime - aFlash) * 0.9) : 0.0;
       float bk = aBorn > -1000.0 ? smoothstep(0.0, 1.5, uTime - aBorn) : 1.0;
       vCol = mix(aColor, vec3(1.0), fl * 0.35) * (1.0 + 2.0 * fl);
@@ -464,7 +406,6 @@ const linkMat = new THREE.ShaderMaterial({
 });
 { const o = new THREE.LineSegments(lg, linkMat); o.frustumCulled = false; scene.add(o); }
 
-// ---------- pulses along the strongest links ----------
 const strong = links.map((l, j) => [j, (+l.value || 0) * (l.mrole === 'keyword' ? 1.15 : 1)]).sort((a, b) => b[1] - a[1]).slice(0, PULSES);
 const pa = new Float32Array(strong.length * 3), pb = new Float32Array(strong.length * 3), pc = new Float32Array(strong.length * 3),
       pph = new Float32Array(strong.length), psp = new Float32Array(strong.length);
@@ -475,7 +416,7 @@ strong.forEach(([j], i) => {
   pph[i] = rnd(); psp[i] = 0.12 + rnd() * 0.3;
 });
 const pg = new THREE.BufferGeometry();
-pg.setAttribute('position', new THREE.BufferAttribute(pa, 3));   // start point (also gives the bounding sphere)
+pg.setAttribute('position', new THREE.BufferAttribute(pa, 3));
 pg.setAttribute('aEnd', new THREE.BufferAttribute(pb, 3));
 pg.setAttribute('aColor', new THREE.BufferAttribute(pc, 3));
 pg.setAttribute('aPhase', new THREE.BufferAttribute(pph, 1));
@@ -498,7 +439,6 @@ const pulseMat = new THREE.ShaderMaterial({
 });
 { const o = new THREE.Points(pg, pulseMat); o.frustumCulled = false; scene.add(o); }
 
-// ---------- live bursts: light shot from a firing memory to its neighbours (ring buffer, one draw call) ----------
 const BCAP = 3000;
 const ba = new Float32Array(BCAP * 3), bb = new Float32Array(BCAP * 3), bc = new Float32Array(BCAP * 3),
       bt0 = new Float32Array(BCAP).fill(-1e4), bdur = new Float32Array(BCAP).fill(1);
@@ -527,7 +467,6 @@ const burstMat = new THREE.ShaderMaterial({
 });
 { const o = new THREE.Points(bg, burstMat); o.frustumCulled = false; scene.add(o); }
 
-// ---------- starfield + nebula haze ----------
 function cloud(n, rMin, rMax, sz, a, colors, spin) {
   const p = new Float32Array(n * 3), c = new Float32Array(n * 3), s = new Float32Array(n), ph = new Float32Array(n);
   for (let i = 0; i < n; i++) {
@@ -550,7 +489,6 @@ function cloud(n, rMin, rMax, sz, a, colors, spin) {
 const stars = cloud(5000, SCENE_R * 4, SCENE_R * 12, 3.5, 0.75, ['#ffffff', '#bfe9ff', '#ffd6f5', '#9fb7ff'], -0.006);
 const haze = cloud(60, SCENE_R * 0.2, SCENE_R * 1.3, 190, 0.006, ['#3a1d7a', '#0f4b6e', '#5a1460', '#1b2f7a'], 0.01);
 
-// ---------- holo rings + polar grid ----------
 const holo = new THREE.Group(); scene.add(holo);
 function ring(r, segs, color, opacity, dash) {
   const pts = []; for (let i = 0; i <= segs; i++) { const a = i / segs * 6.283; pts.push(new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r)); }
@@ -559,7 +497,7 @@ function ring(r, segs, color, opacity, dash) {
                  : new THREE.LineBasicMaterial({color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false});
   const l = new THREE.Line(g, m); if (dash) l.computeLineDistances(); return l;
 }
-const r1 = ring(SCENE_R * 1.32, 256, 0x43f3ff, 0.55);   // solid (Myra 2026-11-14: no dotted rings) r1.rotation.x = 0.38; holo.add(r1);
+const r1 = ring(SCENE_R * 1.32, 256, 0x43f3ff, 0.55);
 const r2 = ring(SCENE_R * 1.42, 256, 0xff3fd2, 0.35); r2.rotation.x = -0.52; r2.rotation.z = 0.4; holo.add(r2);
 const r3 = ring(SCENE_R * 1.18, 128, 0x9d7bff, 0.3); r3.rotation.z = 1.1; holo.add(r3);
 const grid = new THREE.Group(); grid.position.y = -SCENE_R * 1.25; scene.add(grid);
@@ -571,19 +509,17 @@ for (let i = 0; i < 24; i++) {
 }
 [...holo.children, ...grid.children].forEach(o => { o.material.userData.base = o.material.opacity; o.material.opacity = 0; });
 
-// ---------- bloom ----------
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.85, 0.6, 0.12);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
-// ---------- HUD ----------
 const imps = mem.map(impK);
 $('sMem').textContent = mem.length.toLocaleString();
 $('sLinks').textContent = links.length.toLocaleString();
 $('sImp').textContent = (imps.reduce((a, b) => a + b, 0) / Math.max(1, imps.length) * 100).toFixed(1) + '%';
-{ // clusters = connected groups of 2+ memories
+{
   const seen = new Uint8Array(mem.length); let c = 0;
   for (let i = 0; i < mem.length; i++) {
     if (seen[i] || !nbrs[i].length) continue; c++; const st = [i]; seen[i] = 1;
@@ -612,7 +548,6 @@ function showTrace(i) {
   typer = setInterval(() => { c += 4; $('ttxt').textContent = full.slice(0, c) + (c < full.length ? '▌' : ''); if (c >= full.length) clearInterval(typer); }, 16);
 }
 
-// ---------- interaction: hover, click-to-trace, keys ----------
 const ray = new THREE.Raycaster(); ray.params.Points.threshold = 1.4;
 const mouse = new THREE.Vector2(9, 9); let hover = -1, focus = -1, lastMove = 0, idleSince = performance.now();
 const nodeObj = scene.children.find(o => o.isPoints && o.material === nodeMat);
@@ -656,7 +591,6 @@ addEventListener('resize', () => {
   U.uScale.value = innerHeight * 0.5 * renderer.getPixelRatio();
 });
 
-// ---------- live: his recalls, new memories and state, from static/live_<bot>.json ----------
 let nDirty = false, lDirty = false, bDirty = false, geomDirty = false, bi = 0;
 const P = i => [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]];
 const dist = (i, j) => Math.hypot(pos[i * 3] - pos[j * 3], pos[i * 3 + 1] - pos[j * 3 + 1], pos[i * 3 + 2] - pos[j * 3 + 2]);
@@ -666,14 +600,12 @@ function burst(a, b, t0, dur, c) {
   ba.set(a, k * 3); bb.set(b, k * 3); bc.set([c.r, c.g, c.b], k * 3); bt0[k] = t0; bdur[k] = dur; bDirty = true;
 }
 function flash(i, t, amp) {
-  // keep a stronger flash that is still going at time t
   if (t >= aFlash[i] && aAmp[i] * Math.exp(-(t - aFlash[i]) * 1.1) > amp) return;
   aFlash[i] = t; aAmp[i] = amp; nDirty = true;
   for (const j of nodeLinks[i]) { lfl[j * 2] = t; lfl[j * 2 + 1] = t; }
   lDirty = true;
 }
 function nodeCol(i, w) { return new THREE.Color(col[i * 3], col[i * 3 + 1], col[i * 3 + 2]).lerp(WHITE, w); }
-// one memory recalled: it flashes, light runs to each neighbour (which flashes softer), then one hop further
 function fire(i, t, strength) {
   flash(i, t, 1.15 * strength);
   const c1 = nodeCol(i, 0.5), c2 = nodeCol(i, 0.2).multiplyScalar(0.6);
@@ -689,7 +621,6 @@ function fire(i, t, strength) {
     }
   }
 }
-// a memory formed since last night's layout: placed beside its nearest memories (by embedding), or on the rim
 function addBorn(b, animate) {
   const [id, , type, imp, near] = b;
   if (idx.has(id)) { if (animate) fire(idx.get(id), U.uTime.value, 1.3); return; }
@@ -723,7 +654,6 @@ function addBorn(b, animate) {
   nDirty = lDirty = true; geomDirty = true;
   $('sMem').textContent = mem.length.toLocaleString(); $('sLinks').textContent = links.length.toLocaleString();
 }
-// his state: three dials 0..1 relative to where he rests (the seeds)
 const mood = {s: 0, inc: 0, inh: 0}, moodT = {s: 0, inc: 0, inh: 0};
 const C_CYAN = new THREE.Color(0x43f3ff), C_MAG = new THREE.Color(0xff3fd2), C_VIO = new THREE.Color(0x9d7bff), C_RED = new THREE.Color(0xff3f5a);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -742,20 +672,19 @@ function feed(epoch, txt, color) {
   feedLines.length = Math.min(feedLines.length, 5);
   $('feed').innerHTML = feedLines.map((f, k) => `<div style="color:${f.color};opacity:${(1 - k * 0.17).toFixed(2)}">${f.txt}</div>`).join('');
 }
-// events play DELAY s after they happened, at their real spacing; the first fetch replays the last 10 min fast
 const seenEv = new Set();
 let queue = [], firstLive = true, skew = 0;
 function ingest(L) {
   if (!L) { if (firstLive) $('feed').innerHTML = '<div>live feed offline</div>'; firstLive = false; return; }
   const cn = Date.now() / 1000;
-  if (L.now > cn + 30 || L.now < cn - 900) skew = cn - L.now - 30;   // viewer's clock is off: trust the file's
+  if (L.now > cn + 30 || L.now < cn - 900) skew = cn - L.now - 30;
   setState(L.state, L.seeds);
   const bornAt = new Map((L.born || []).map(b => [b[0], b[1]]));
   const evs = [];
   for (const b of L.born || []) {
     if (seenEv.has('b' + b[0])) continue;
     seenEv.add('b' + b[0]);
-    if (b[1] < L.now - L.window) addBorn(b, false);        // formed earlier today: just there
+    if (b[1] < L.now - L.window) addBorn(b, false);
     else evs.push({t: b[1], kind: 'born', b});
   }
   const byT = new Map();
@@ -763,18 +692,15 @@ function ingest(L) {
     const k = 'r' + id + ':' + t;
     if (seenEv.has(k)) continue;
     seenEv.add(k);
-    if (bornAt.has(id) && Math.abs(bornAt.get(id) - t) < 15) continue;   // its own creation, not a recall
+    if (bornAt.has(id) && Math.abs(bornAt.get(id) - t) < 15) continue;
     (byT.get(t) || byT.set(t, []).get(t)).push(id);
   }
   byT.forEach((ids, t) => evs.push({t, kind: 'recall', ids}));
-  // every reply runs on his character (character.xml is in every prompt), so the core pulses for each one;
-  // recalls flash on top when the turn also pulled memories. An earlier version pulsed only when no recall was
-  // within 60 s, but no-DB turns still touch 1-2 memories' last_accessed, so it almost never fired.
   for (const r of L.replies || []) {
-    const [t, mine] = Array.isArray(r) ? r : [r, 0];   // [epoch, 0 | 1 (Myra, old format) | '#hex' speaker colour]
-    if (seenEv.has('c' + t)) continue;   // one pulse per reply, whichever writer (cron / dashboard) reported it
+    const [t, mine] = Array.isArray(r) ? r : [r, 0];
+    if (seenEv.has('c' + t)) continue;
     seenEv.add('c' + t);
-    if (firstLive) continue;   // replies from before the page opened are not replayed: a refresh is not a burst of pulses
+    if (firstLive) continue;
     const col = typeof mine === 'string' && /^#[0-9a-f]{6}$/i.test(mine) ? mine : (mine ? '#ff4fd8' : '');
     evs.push({t, kind: 'core', col});
   }
@@ -788,13 +714,13 @@ function ingest(L) {
   queue = queue.concat(evs).sort((a, b) => a.at - b.at);
   if (firstLive && !evs.length) $('feed').innerHTML = '<div>listening&hellip;</div>';
   firstLive = false;
-  if (seenEv.size > 20000) seenEv.clear();   // a week-long open tab: the window only reaches 10 min back anyway
+  if (seenEv.size > 20000) seenEv.clear();
 }
 function play(e) {
   const t = U.uTime.value;
   if (e.kind === 'core') {
-    U.uShockP.value.set(0, 0, 0); U.uShockT.value = t;   // a wave out from the centre through the whole web
-    const r = $('reticle'), cls = e.col ? 'pulseUser' : 'pulse';   // the speaker's own colour, else green
+    U.uShockP.value.set(0, 0, 0); U.uShockT.value = t;
+    const r = $('reticle'), cls = e.col ? 'pulseUser' : 'pulse';
     if (e.col) r.style.setProperty('--pc', e.col);
     r.classList.remove('pulse', 'pulseMyra', 'pulseUser'); void r.getBoundingClientRect(); r.classList.add(cls);
     feed(e.t, 'neural activity', e.col || '#4dff88');
@@ -810,21 +736,18 @@ function play(e) {
   if (!ix.length) return;
   const strength = ix.length > 6 ? 0.8 : 1;
   ix.forEach((i, k) => fire(i, t + k * 0.12, strength));
-  // recalled together in one turn = one thought: a gold strand through them
   for (let k = 1; k < Math.min(ix.length, 9); k++) burst(P(ix[k - 1]), P(ix[k]), t + 0.25 + k * 0.18, 1.6, GOLD);
   feed(e.t, 'recalled memories', '#ffffff');
 }
 ingest(live0);
-setInterval(() => getLive().then(ingest), 15000);   // fallback if the push stream is down
-// push: the dashboard pings (no data in the ping) the moment something changes; fetch the censored file right away
+setInterval(() => getLive().then(ingest), 15000);
 try {
   const es = new EventSource('/live/stream/' + encodeURIComponent(BOT));
   es.onopen = () => { DELAY = 3; };
   es.onmessage = () => getLive().then(ingest);
-  es.onerror = () => { DELAY = 35; };   // EventSource reconnects by itself; onopen sets it back
-} catch (e) { /* no EventSource: polling only */ }
+  es.onerror = () => { DELAY = 35; };
+} catch (e) {  }
 
-// ---------- loop ----------
 boot(100, 'core online');
 setTimeout(() => { $('boot').style.opacity = 0; setTimeout(() => $('boot').remove(), 1300); }, 350);
 const clock = new THREE.Clock(); let intro0 = null, lastPick = 0;
@@ -833,7 +756,6 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, clock.getDelta());
   U.uTime.value += dt;
-  // live: due events (after the ignition), his state eased in over ~7 s, then push changed buffers
   if (U.uIntro.value > 1) { const cn = Date.now() / 1000; while (queue.length && queue[0].at <= cn) play(queue.shift()); }
   for (const k in mood) mood[k] += (moodT[k] - mood[k]) * Math.min(1, dt * 0.15);
   U.uWob.value = 0.35 + 2.4 * mood.inc;
@@ -853,7 +775,7 @@ function frame(now) {
   if (bDirty) for (const a of Object.values(bg.attributes)) a.needsUpdate = true;
   nDirty = lDirty = bDirty = geomDirty = false;
   if (intro0 === null) intro0 = now;
-  U.uIntro.value = Math.min(1.6, (now - intro0) / 4200 * 1.6);   // ~4s ignition, everything settled by 1.0+
+  U.uIntro.value = Math.min(1.6, (now - intro0) / 4200 * 1.6);
   const fade = Math.min(1, Math.max(0, (U.uIntro.value - 0.7) / 0.6));
   [...holo.children, ...grid.children].forEach(o => { o.material.opacity = o.material.userData.base * fade; });
   holo.rotation.y += dt * 0.05; r1.rotation.z += dt * 0.03; r2.rotation.y -= dt * 0.07; grid.rotation.y -= dt * 0.012;
@@ -863,7 +785,7 @@ function frame(now) {
     flyT = Math.min(1, flyT + dt / 1.4); const e = 1 - Math.pow(1 - flyT, 3);
     controls.target.lerpVectors(flyFrom, flyTo, e); camera.position.lerpVectors(camFrom, camTo, e);
   }
-  controls.update(dt);   // dt: same rotation speed on a 60 Hz or a 144 Hz screen
+  controls.update(dt);
   if (!EMBED && now - lastPick > 45 && now - lastMove < 1500 && U.uIntro.value > 1) {
     lastPick = now; ray.setFromCamera(mouse, camera);
     const hit = ray.intersectObject(nodeObj, false).find(h => focus < 0 || lit[h.index]);

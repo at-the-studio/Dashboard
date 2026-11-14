@@ -3,30 +3,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Memory Graph</title>
 <script src="/static/vis-network.min.js"></script>
-<!--
-  Memory Graph — Obsidian-style viewer (2026-09-11).
-
-  Was an inline _GRAPH_HTML string in dashboard/app.py. Moved here so it can grow, and so
-  edits go live on page reload instead of needing a dashboard restart (which logs Myra out:
-  app.secret_key is os.urandom). /graph serves this file fresh on every request.
-
-  Why the old one stayed packed no matter where the sliders sat:
-   - "Link length" was dead after load. Every edge carried its own `length`, and vis-network
-     uses an edge's own length in preference to physics.springLength (checked in the vendored
-     9.1.9 source: `void 0===t.options.length?this.options.springLength:t.options.length`).
-     Now the slider rewrites every edge's length directly.
-   - barnesHut repels every node equally, and this graph has hubs with ~300 links (median 7),
-     so the hubs dragged everything into one ball. forceAtlas2Based multiplies each node's
-     repulsion by (its link count + 1) — built for exactly this shape.
-   - Hidden layers still pulled. vis keeps hidden nodes in the physics simulation, so the 1826
-     hidden knowledge nodes and their 9288 links were invisibly compressing the visible graph.
-     Hidden things now get physics:false as well as hidden:true.
-   - It froze after 180 layout steps (vis default is 1000), before it had finished spreading.
-   - Link force (spring stiffness) was fixed at .035 with no slider — the main lever for
-     loosening dense hubs, and one of Obsidian's four forces.
-
-  vis-network 9.1.9, vendored 2026-07-28 (the unpkg CDN was returning 0 bytes).
--->
 <style>
   html,body{margin:0;height:100%;background:#120a1f;color:#e6e6f0;font-family:system-ui,Segoe UI,sans-serif;overflow:hidden}
   #bar{position:fixed;top:0;left:0;right:0;height:52px;display:flex;align-items:center;gap:10px;padding:0 14px;
@@ -147,7 +123,6 @@ const DEF = {
 const PALETTE = ['#FFD54A','#4ade80','#38bdf8','#f472b6','#fb923c','#a78bfa','#f87171','#2dd4bf','#e879f9','#facc15'];
 const clone = o => JSON.parse(JSON.stringify(o));
 
-// Settings live in this browser, per bot — they survive reloads and dashboard restarts.
 let S = clone(DEF);
 try {
   const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
@@ -168,7 +143,6 @@ const debounce = (k, fn, ms) => { clearTimeout(timers[k]); timers[k] = setTimeou
 const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const toHex = c => /^#[0-9a-f]{6}$/i.test(c || '') ? c.toLowerCase() : '#8c7bff';
 
-// ---------- colour ----------
 function typeOf(n) {
   return String(n.node_type || (n.is_person ? 'person' : (n.is_knowledge ? 'knowledge' : 'memory'))).toLowerCase();
 }
@@ -208,7 +182,6 @@ function visual(n) {
 }
 function recolor() { if (nodesDS) nodesDS.update(allNodes.map(visual)); renderCounts(); }
 
-// ---------- visibility (hidden things also leave the physics) ----------
 function nodeHidden(n) {
   const t = typeOf(n);
   if (t === 'person') return !S.people;
@@ -216,8 +189,6 @@ function nodeHidden(n) {
   if (!S.orphans && !memDeg[n.id]) return true;
   return false;
 }
-// Strongest TOP_SIM semantic links per memory (2026-10-10): ~21k similarity links after the recovery
-// pulled the web into one symmetrical ball. Keyword links are never thinned.
 const TOP_SIM = 2;
 let strongSim = new Set();
 function markStrongSim(links) {
@@ -243,9 +214,8 @@ function applyVisibility(kickAfter) {
   if (kickAfter) kick();
 }
 
-// ---------- edges: strong links short, weak links long, at every distance ----------
 function lmul(l) {
-  if (l.kind === 'person') return 1.37;   // person edges deliberately weak/long
+  if (l.kind === 'person') return 1.37;
   const w = Math.max(0, Math.min(1, Number(l.value) || 0));
   return 1.55 - w;
 }
@@ -263,7 +233,6 @@ function applyLengths() {
   kick();
 }
 
-// ---------- physics ----------
 function physicsOpts() {
   const f = S.forces;
   return {enabled: true, solver: 'forceAtlas2Based',
@@ -272,10 +241,7 @@ function physicsOpts() {
           maxVelocity: 60, minVelocity: 0.9, timestep: 0.45, adaptiveTimestep: true,
           stabilization: {enabled: true, iterations: 1000, updateInterval: 25, fit: true}};
 }
-// Laid-out positions are cached per bot (2026-10-10): the web went from ~1k to ~6k memories after the
-// recovery, and laying it out from scratch on every load took minutes. Now only memories the cache
-// hasn't seen get simulated; everything else lands where it was last time.
-const POS_KEY = () => 'graphPos2:' + BOT;   // v2: thinned similarity links, old ball layout discarded
+const POS_KEY = () => 'graphPos2:' + BOT;
 function loadPos() { try { return JSON.parse(localStorage.getItem(POS_KEY()) || '{}'); } catch (e) { return {}; } }
 function savePos() { try { if (net) localStorage.setItem(POS_KEY(), JSON.stringify(net.getPositions())); } catch (e) {} }
 function freeze() {
@@ -284,7 +250,6 @@ function freeze() {
   savePos();
   $('loading').style.display = 'none';
 }
-// Re-enable the simulation live so every slider move is visible as it happens, then settle.
 function kick() {
   if (!net) return;
   net.setOptions({physics: physicsOpts()});
@@ -300,7 +265,6 @@ function applyDisplay() {
                   edges: {width: d.thick}});
 }
 
-// ---------- sliders ----------
 const SL = {
   size:   {sec: 'display', fmt: v => String(v),     on: applyDisplay},
   thick:  {sec: 'display', fmt: v => v.toFixed(1),  on: applyDisplay},
@@ -318,7 +282,6 @@ Object.keys(SL).forEach(id => $(id).addEventListener('input', () => {
   S[SL[id].sec][id] = v; $(id + '_v').textContent = SL[id].fmt(v); save(); SL[id].on();
 }));
 
-// ---------- groups + type colours ----------
 function addGroup(q) {
   S.groups.push({q: q || '', c: PALETTE[S.groups.length % PALETTE.length]});
   save(); renderGroups(); recolor();
@@ -363,7 +326,6 @@ function renderCounts() {
   $('orphanCnt').textContent = '(' + oc + ')';
 }
 
-// ---------- click: light up a memory and its neighbours ----------
 function clearFocus() { focusSet = null; $('detail').style.display = 'none'; recolor(); }
 function onClick(p) {
   if (!p.nodes.length) { clearFocus(); return; }
@@ -381,7 +343,6 @@ function onClick(p) {
   $('closeD').onclick = clearFocus;
 }
 
-// ---------- load ----------
 async function load() {
   $('bot').value = BOT;
   $('loading').style.display = 'flex'; $('loading').textContent = 'Loading the memory web…';
@@ -395,7 +356,6 @@ async function load() {
   } catch (e) { $('loading').textContent = 'Could not load graph data: ' + e; return; }
   if (data.error) $('stats').textContent = 'DB error: ' + data.error;
 
-  // Server-computed layout (graph_layout.py, nightly) — the browser can't settle ~6k memories itself.
   let serverPos = {};
   try { const lr = await fetch('/static/graph_layout_' + encodeURIComponent(BOT) + '.json', {cache: 'no-cache'});
         if (lr.ok) serverPos = (await lr.json()).pos || {}; } catch (e) {}
@@ -403,13 +363,12 @@ async function load() {
   const links = data.links || [];
   baseColors = {}; typeCounts = {}; memDeg = {};
   allNodes.forEach(n => { const t = typeOf(n); if (!baseColors[t]) baseColors[t] = n.color || '#8c7bff'; typeCounts[t] = (typeCounts[t] || 0) + 1; });
-  // memory-to-memory links carry no `kind`; person/knowledge links do
   links.forEach(l => { if (!l.kind) { memDeg[l.from] = (memDeg[l.from] || 0) + 1; memDeg[l.to] = (memDeg[l.to] || 0) + 1; } });
 
   edgeRows = links.map((l, i) => ({id: i, l: l}));
   markStrongSim(links);
   const hid = new Set();
-  const pos = Object.assign(loadPos(), serverPos);   // server layout wins over the browser cache
+  const pos = Object.assign(loadPos(), serverPos);
   let cached = 0, memTotal = 0;
   nodesDS = new vis.DataSet(allNodes.map(n => {
     const t = typeOf(n), h = nodeHidden(n); if (h) hid.add(n.id);
@@ -429,18 +388,18 @@ async function load() {
             scaling: {min: d.size, max: d.size + 30, label: {enabled: true, min: 11, max: 30, drawThreshold: d.fade, maxVisible: 40}}},
     edges: {width: d.thick, smooth: false, selectionWidth: 1.5, hoverWidth: 0.5},
     physics: physicsOpts(),
-    layout: {improvedLayout: false, randomSeed: 42},   // same seed = each memory lands in the same place every load
+    layout: {improvedLayout: false, randomSeed: 42},
     interaction: {hover: true, tooltipDelay: 150, hideEdgesOnDrag: true, hideEdgesOnZoom: true}
   };
-  const warm = memTotal && cached / memTotal > 0.9;   // people/knowledge hubs aren't in the server layout
-  if (warm) options.physics = {enabled: false};   // already laid out — draw it, don't re-simulate
+  const warm = memTotal && cached / memTotal > 0.9;
+  if (warm) options.physics = {enabled: false};
   if (net) net.destroy();
   net = new vis.Network($('net'), {nodes: nodesDS, edges: edgesDS}, options);
   net.on('stabilizationProgress', p => {
     $('loading').textContent = 'Laying out the memory web… ' + Math.round(100 * p.iterations / p.total) + '%';
   });
   net.once('stabilizationIterationsDone', freeze);
-  if (warm) setTimeout(() => { net.fit(); freeze(); }, 0);   // nothing to settle — drop the loading screen now
+  if (warm) setTimeout(() => { net.fit(); freeze(); }, 0);
   net.on('stabilized', freeze);
   timers.freeze = setTimeout(freeze, 60000);
   net.on('click', onClick);
@@ -452,7 +411,6 @@ async function load() {
     + ' connected · ' + (s.people || 0) + ' people · ' + (s.knowledge || 0) + ' knowledge' + kcov;
 }
 
-// ---------- wiring ----------
 $('addGroup').onclick = () => addGroup('');
 $('resetColors').onclick = () => { S.typeColors = {}; save(); renderTypes(); recolor(); };
 $('relayout').onclick = kick;
