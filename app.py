@@ -1072,6 +1072,13 @@ _GRAPH_TUNING_DEFAULT = {"k_to_mem": 3, "k_to_mem_sim": 0.45, "k_to_k": 3, "k_to
                          "person_max": 18, "kw_to_mem": 3, "kw_df_max_ratio": 0.15,
                          "kw_etype": "shares_topic"}
 _GRAPH_TUNING = {
+    # Lang moved to jina-embeddings-v2-small-en on 2026-11-14. Its cosines sit in a
+    # narrow high band, so the defaults below (tuned for MiniLM) kept 100% of pairs
+    # and this layer linked everything to everything. These values are PERCENTILE
+    # PORTS, not guesses: 0.45 kept 9.69% of knowledge-memory pairs under MiniLM and
+    # 0.826 keeps the same share under jina; 0.55 kept 11.22% of knowledge-knowledge
+    # pairs and 0.899 keeps the same share. Re-measure if the model changes again.
+    "lang": {"k_to_mem_sim": 0.826, "k_to_k_sim": 0.899},
     "sydney": {"k_to_mem_sim": 0.55, "kw_etype": "relates_to"},  # higher cosine; relates_to is her keyword backbone
 }
 
