@@ -31,8 +31,8 @@
                 together in one turn get a gold strand between them (one thought)
     new memory  blooms in beside its nearest memories, which send light into it; a state_event memory (his
                 state moved) also sends a shockwave through the whole web
-    core        a reply that recalled no memories (he answered from his character alone): the centre reticle
-                pulses and a wave runs out from the middle of the web
+    core        every reply (each one runs on his character): the centre reticle pulses and a wave runs out
+                from the middle of the web
     state       stress warms the rings red, quickens the pulses and the bloom; low coherence makes the web
                 jitter; high inhibition slows the turn. Bars at the bottom right show the three dials.
   On load the last 10 minutes are replayed quickly so the page is never dead on arrival.
@@ -700,12 +700,12 @@ function ingest(L) {
     (byT.get(t) || byT.set(t, []).get(t)).push(id);
   }
   byT.forEach((ids, t) => evs.push({t, kind: 'recall', ids}));
-  // a reply that pulled no memories still ran on his character: the core pulses for it
-  const recT = (L.recalls || []).map(r => r[1]);
+  // every reply runs on his character (character.xml is in every prompt), so the core pulses for each one;
+  // recalls flash on top when the turn also pulled memories. An earlier version pulsed only when no recall was
+  // within 60 s, but no-DB turns still touch 1-2 memories' last_accessed, so it almost never fired.
   for (const t of L.replies || []) {
     if (seenEv.has('c' + t)) continue;
     seenEv.add('c' + t);
-    if (recT.some(r => r >= t - 60 && r <= t + 5)) continue;   // that turn recalled memories: the recall shows it
     evs.push({t, kind: 'core'});
   }
   evs.sort((a, b) => a.t - b.t);
