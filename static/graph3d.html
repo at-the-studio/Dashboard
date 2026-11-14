@@ -101,7 +101,7 @@
   .sb{display:flex;align-items:center;justify-content:flex-end;gap:10px;font-size:10px;margin-top:3px}
   .sb i{display:block;width:110px;height:4px;background:rgba(67,243,255,.12)}
   .sb i b{display:block;height:100%;transition:width 2s}
-  body.embed #back,body.embed #br,body.embed #trace{display:none!important}
+  body.embed #back,body.embed #br,body.embed #trace,body.embed .noembed{display:none!important}
   @media (max-width:700px){#tl .t{font-size:15px}#br,#reticle{display:none}#trace{left:16px;right:16px;width:auto;top:auto;bottom:90px;transform:none}
     #live{width:180px}.sb i{width:70px}}
   @media (max-height:460px){#legend,#reticle,#br{display:none}#live{bottom:12px}#feed{min-height:0}}
@@ -116,19 +116,19 @@
   <g id="retspin"><path d="M75 19a56 56 0 0 1 48 27" stroke-width="2.5"/><path d="M75 131a56 56 0 0 1-48-27" stroke-width="2.5"/></g></g></svg>
 
 <div id="tl" class="hud"><div class="t" id="title">LANG // MEMORY CORE</div>
-  <div class="sub">neural cartography &middot; <b>&#9679; live</b></div></div>
-<div id="tr" class="hud"><div class="t" id="clock">--:--:--</div><div id="date"></div><div>bearing <span id="bearing" style="color:var(--ink)">000.0&deg;</span></div><div id="layoutAge"></div></div>
+  <div class="sub noembed">neural cartography &middot; <b>&#9679; live</b></div></div>
+<div id="tr" class="hud"><div class="t" id="clock">--:--:--</div><div id="date"></div><div class="noembed">bearing <span id="bearing" style="color:var(--ink)">000.0&deg;</span></div><div id="layoutAge" class="noembed"></div></div>
 <div id="bl" class="hud">
   <div>memories <span class="v" id="sMem">0</span></div>
   <div>synaptic links <span class="v" id="sLinks">0</span></div>
-  <div>clusters <span class="v" id="sClus">0</span></div>
-  <div>mean salience <span class="v" id="sImp">0</span></div>
-  <div id="legend"></div>
+  <div class="noembed">clusters <span class="v" id="sClus">0</span></div>
+  <div class="noembed">mean salience <span class="v" id="sImp">0</span></div>
+  <div id="legend" class="noembed"></div>
 </div>
 <div id="br" class="hud"><div><b>drag</b> orbit &middot; <b>scroll</b> zoom &middot; <b>click</b> trace</div>
   <div><b>space</b> pause &middot; <b>h</b> hud &middot; <b>f</b> fullscreen &middot; <b>esc</b> reset</div></div>
 <div id="live" class="hud"><div class="lh">neural activity</div><div id="feed"><div>listening&hellip;</div></div>
-  <div class="lh" style="margin-top:10px">state</div><div id="stateBars"></div></div>
+  <div class="lh noembed" style="margin-top:10px">state</div><div id="stateBars" class="noembed"></div></div>
 <div id="trace"></div>
 <button id="back">&#9666; 2D map</button>
 
@@ -152,7 +152,7 @@ const TOP_SIM = 2;              // keep in step with graph.html / graph_layout.p
 const PULSES = 900;             // strongest links that carry travelling light
 const SCENE_R = 100;            // the web is scaled to about this radius
 $('back').onclick = () => { location.href = '/graph?bot=' + encodeURIComponent(BOT); };
-$('title').textContent = BOT.toUpperCase() + ' // MEMORY CORE';
+$('title').textContent = BOT.toUpperCase() + (EMBED ? ' MEMORY' : ' // MEMORY CORE');
 
 const boot = (pct, msg) => { $('bootbar').style.width = pct + '%'; if (msg) $('bootmsg').textContent = msg; };
 const fail = msg => { boot(100, msg); $('bootbar').style.background = '#ff3f6c'; };
@@ -245,7 +245,7 @@ controls.enableDamping = true; controls.dampingFactor = 0.06;
 controls.autoRotate = true; controls.autoRotateSpeed = 0.42;
 controls.minDistance = 8; controls.maxDistance = SCENE_R * 7;
 controls.enablePan = false;
-if (EMBED) controls.enabled = false;   // a picture to post, not a thing to drive
+if (EMBED) controls.enablePan = true;   // public view: viewers can orbit, zoom and pan, but not click into memories (pick handler returns on EMBED)
 const U = {uTime: {value: 0}, uIntro: {value: 0}, uScale: {value: innerHeight * 0.5 * renderer.getPixelRatio()},
            uHover: {value: -1}, uFocus: {value: 0},
            // live: wobble size + its own clocks (rates follow his state; separate clocks so a rate change never jumps)
