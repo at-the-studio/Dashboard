@@ -549,7 +549,7 @@ for eco_name, eco in ecosystems.items():
 
 @app.before_request
 def require_login():
-    if request.endpoint in ("login", "static"):
+    if request.endpoint in ("login", "static", "live_stream"):   # live_stream: public, sends only "changed" pings
         return
     if not session.get("authenticated"):
         return redirect("/login")
@@ -1644,6 +1644,91 @@ def graph_page():
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "graph.html")
     with open(path, encoding="utf-8") as f:
         return Response(f.read(), mimetype="text/html")
+
+
+# ============================================================================
+#  LIVE PUSH for the memory core (2026-11-14, Myra: "MAKE IT REAL TIME")
+#  The public page used to learn about a reply only by re-reading static/live_<bot>.json, which cron rewrote
+#  every 15 s, so events played 35-90 s late. Now one watcher thread per bot checks three cheap "did anything
+#  change" numbers once a second (newest reply row, newest recall, newest memory) while someone is watching,
+#  rebuilds live_<bot>.json the moment one moves, and pings every open page over Server-Sent Events. The ping
+#  carries no data at all: the page then fetches the same censored static file as before, so the public view
+#  still never sees memory text, names or ids. Cron keeps rebuilding the file as a fallback.
+#  Idle cost: no queries while nobody has the page open.
+# ============================================================================
+import queue as _queue
+import graph_live as _gl
+
+_live_subs = {b: set() for b in _gl.BOTS}
+_live_lock = threading.Lock()
+
+
+def _live_watch(bot):
+    cfg, db, last = _gl.BOTS[bot], None, None
+    while True:
+        try:
+            with _live_lock:
+                watching = bool(_live_subs[bot])
+            if not watching:
+                if db is not None:
+                    db.close(); db = None
+                time.sleep(2); continue
+            if db is None:
+                env = _gl.dotenv_values(cfg['env'])
+                db = mysql.connector.connect(host=env.get('DB_HOST', 'localhost'), user=env.get('DB_USER', 'root'),
+                                             password=env.get('DB_PASSWORD', ''), database=env.get('DB_NAME', cfg['db']),
+                                             port=int(env.get('DB_PORT', 3306)), autocommit=True)   # autocommit: see new rows
+            cur = db.cursor()
+            cur.execute("SELECT (SELECT MAX(id) FROM active_conversations), "
+                        "(SELECT MAX(last_accessed) FROM memory_nodes), (SELECT MAX(created_at) FROM memory_nodes)")
+            sig = tuple(str(v) for v in cur.fetchone()); cur.close()
+            if sig != last:
+                if last is not None:
+                    _gl.build_live(bot)
+                    with _live_lock:
+                        for q in list(_live_subs[bot]):
+                            q.put_nowait(1)
+                last = sig
+            time.sleep(1)
+        except Exception as e:
+            print(f"[LIVE PUSH] {bot}: {type(e).__name__}: {e}")
+            try:
+                if db is not None: db.close()
+            except Exception:
+                pass
+            db = None
+            time.sleep(10)
+
+
+for _b in _gl.BOTS:
+    threading.Thread(target=_live_watch, args=(_b,), daemon=True, name=f"live-push-{_b}").start()
+
+
+@app.route("/live/stream/<bot>")
+def live_stream(bot):
+    if bot not in _live_subs:
+        return Response("unknown bot", status=404)
+    q = _queue.Queue()
+
+    def gen():
+        with _live_lock:
+            _live_subs[bot].add(q)
+        try:
+            yield "retry: 3000\n\n"
+            while True:
+                try:
+                    q.get(timeout=15)
+                    while not q.empty():   # several changes at once: one ping
+                        q.get_nowait()
+                    yield "data: 1\n\n"
+                except _queue.Empty:
+                    yield ": keepalive\n\n"   # keeps Cloudflare from closing an idle stream
+        finally:
+            with _live_lock:
+                _live_subs[bot].discard(q)
+
+    return Response(gen(), mimetype="text/event-stream",
+                    headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 signal.signal(signal.SIGINT, cleanup)

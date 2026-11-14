@@ -20,7 +20,7 @@ Neither holds memory text, names, user ids, channel ids or anything said. live_<
     python3 graph_live.py lang sydney     # one file per bot named
 Cron: every minute. About 0.6 s of CPU a run; only failures are written to graph_live.log.
 """
-import json, os, sys, time
+import json, os, sys, threading, time
 from datetime import datetime
 
 # mysql.connector pulls in numpy, and numpy's BLAS spins up a thread per core: 2.8 s of CPU a run instead of 0.6
@@ -103,9 +103,10 @@ def _nearest(cur, bot, born_ids, layout_ids):
             cache.setdefault(nid, [])
     keep = {i: cache[i] for i in born_ids if i in cache}   # forget memories that are now in the layout
     if need or len(keep) != len(cache):   # (cache was filled in place above, so compare by what changed)
-        with open(path + '.tmp', 'w') as f:
+        tmp = f'{path}.{os.getpid()}.{threading.get_ident()}.tmp'   # cron and the dashboard both write: no shared tmp
+        with open(tmp, 'w') as f:
             json.dump(keep, f)
-        os.replace(path + '.tmp', path)
+        os.replace(tmp, path)
     return keep
 
 
@@ -200,21 +201,35 @@ def build_live(bot):
         db.close()
     out = {'now': now, 'window': WINDOW_S, 'recalls': recalls, 'born': born, 'state': state, 'seeds': seeds, 'replies': replies}
     path = os.path.join(HERE, 'static', f'live_{bot}.json')
-    with open(path + '.tmp', 'w') as f:
+    tmp = f'{path}.{os.getpid()}.{threading.get_ident()}.tmp'   # cron and the dashboard both write: no shared tmp
+    with open(tmp, 'w') as f:
         json.dump(out, f, separators=(',', ':'))
-    os.replace(path + '.tmp', path)
+    os.replace(tmp, path)
     return out
 
 
+def _arg(name, default):
+    return float(sys.argv[sys.argv.index(name) + 1]) if name in sys.argv else default
+
+
 if __name__ == '__main__':
-    # one process for every bot named (python startup is most of the cost); one failing doesn't stop the others
+    # one process for every bot named (python startup is most of the cost); one failing doesn't stop the others.
+    # --loop S --every N: keep rebuilding every N seconds for S seconds (cron starts one a minute under flock), so the
+    # page is near real time (Myra 2026-11-14: "MAKE IT REAL TIME"). Without --loop: one pass, as before.
+    _bots = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith('-') and sys.argv[i - 1] not in ('--loop', '--every')] or ['lang']
+    _until, _every = time.time() + _arg('--loop', 0), _arg('--every', 2)
     _bad = 0
-    for _bot in [a for a in sys.argv[1:] if not a.startswith('-')] or ['lang']:
-        try:
-            o = build_live(_bot)
-            if '-v' in sys.argv:
-                print(f"[LIVE] {_bot}: recalls {len(o['recalls'])}, born {len(o['born'])}, replies {len(o['replies'])}, state {o['state']}")
-        except Exception as e:   # cron log: only failures are written
-            _bad += 1
-            print(f"[LIVE] {datetime.now():%Y-%m-%d %H:%M:%S} {_bot} failed: {type(e).__name__}: {e}")
+    while True:
+        _t0 = time.time()
+        for _bot in _bots:
+            try:
+                o = build_live(_bot)
+                if '-v' in sys.argv:
+                    print(f"[LIVE] {_bot}: recalls {len(o['recalls'])}, born {len(o['born'])}, replies {len(o['replies'])}, state {o['state']}")
+            except Exception as e:   # cron log: only failures are written
+                _bad += 1
+                print(f"[LIVE] {datetime.now():%Y-%m-%d %H:%M:%S} {_bot} failed: {type(e).__name__}: {e}")
+        if time.time() + _every > _until:
+            break
+        time.sleep(max(0.2, _every - (time.time() - _t0)))
     sys.exit(1 if _bad else 0)

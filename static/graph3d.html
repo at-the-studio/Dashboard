@@ -165,7 +165,8 @@ const EMBED = QS.get('embed') === '1';     // public, read-only, no memory text 
 if (EMBED) document.body.classList.add('embed');
 if (QS.get('hud') === '0') document.body.classList.add('nohud');
 const ROOM = 320;               // room for memories formed after last night's layout (live feed lists up to 200)
-const DELAY = 35;               // seconds behind real time the live events play (graph_live every 15 s + poll 15 s + margin)
+let DELAY = 35;                 // seconds behind real time events play: 35 when only polling (cron 15 s + poll 15 s + margin),
+                                // 3 while the push stream is connected (the dashboard pings within ~1 s of a change)
 const TOP_SIM = 2;              // keep in step with graph.html / graph_layout.py
 const PULSES = 900;             // strongest links that carry travelling light
 const SCENE_R = 100;            // the web is scaled to about this radius
@@ -758,7 +759,14 @@ function play(e) {
   feed(e.t, 'recalled memories', '#ffffff');
 }
 ingest(live0);
-setInterval(() => getLive().then(ingest), 15000);
+setInterval(() => getLive().then(ingest), 15000);   // fallback if the push stream is down
+// push: the dashboard pings (no data in the ping) the moment something changes; fetch the censored file right away
+try {
+  const es = new EventSource('/live/stream/' + encodeURIComponent(BOT));
+  es.onopen = () => { DELAY = 3; };
+  es.onmessage = () => getLive().then(ingest);
+  es.onerror = () => { DELAY = 35; };   // EventSource reconnects by itself; onopen sets it back
+} catch (e) { /* no EventSource: polling only */ }
 
 // ---------- loop ----------
 boot(100, 'core online');
