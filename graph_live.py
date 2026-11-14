@@ -66,6 +66,7 @@ PULSE_COLORS = {
         '1054583808575426630': '#ffffff',   # Foggy: white
         '1295428631799267512': '#3d7bff',   # Blue Hermit: blue
         '454484971470585857': '#c6ff1a',    # surjikal: lime green
+        '335951430315671562': '#ff9a1f',    # KameKairos: orange
     },
 }
 _SPEAKER = re.compile(r'^\[[^\]\n]*\|\s*<@(\d+)>\]')   # stored user turns start "[name | <@id>]: ..."
