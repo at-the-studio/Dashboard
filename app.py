@@ -1182,7 +1182,7 @@ def _people_hubs(cfg, mem_rows, person_max=18):
 def _knowledge_layer(cfg, mem_emb, tuning):
     """KNOWLEDGE layer: Lang's distilled knowledge lives in a SEPARATE table
     (`knowledge_base`) from his episodic memory (`memory_nodes`). Both share the same
-    384-dim all-MiniLM embedding space, so we can semantically link them:
+    embedding space, so we can semantically link them:
 
       • knowledge → memory : each knowledge entry's top-K nearest episodic memories —
         i.e. the experiences it was distilled from / that it relates to.
@@ -1197,7 +1197,6 @@ def _knowledge_layer(cfg, mem_emb, tuning):
     K_TO_MEM_SIM = tuning["k_to_mem_sim"]
     K_TO_K = tuning["k_to_k"]            # nearest other knowledge entries
     K_TO_K_SIM = tuning["k_to_k_sim"]
-    EMB_DIM = 384
 
     try:
         conn = mysql.connector.connect(host=cfg["host"], database=cfg["database"], user=cfg["user"],
@@ -1209,6 +1208,26 @@ def _knowledge_layer(cfg, mem_emb, tuning):
     except Exception as e:
         print(f"[GRAPH] no knowledge layer ({e})")
         return [], [], {"knowledge_total": 0, "knowledge_embedded": 0}
+
+    # Vector width is READ OFF THE DATA, never assumed (2026-11-13). Lang moved to
+    # jina-embeddings-v2-small-en (512-dim) because MiniLM's 256-token ceiling was
+    # silently truncating a third of his memories; the other ecosystems are still on
+    # MiniLM's 384. One dashboard serves all of them, so a hardcoded width would
+    # quietly empty this layer for whichever bot disagreed with it. Take the most
+    # common width among this bot's knowledge rows and require the memory vectors to
+    # match it: cosine between two different models' spaces is meaningless anyway.
+    _widths = {}
+    for r in krows:
+        _b = r.get("embedding")
+        if _b and not len(_b) % 4:
+            _w = len(_b) // 4
+            _widths[_w] = _widths.get(_w, 0) + 1
+    if not _widths:
+        return [], [], {"knowledge_total": len(krows), "knowledge_embedded": 0}
+    EMB_DIM = max(_widths, key=_widths.get)
+    if len(_widths) > 1:
+        print(f"[GRAPH] mixed embedding widths in knowledge_base {_widths} - using {EMB_DIM}, "
+              f"the rest are from another model and cannot be compared")
 
     # build knowledge matrix
     kids, kvecs, knodes = [], [], []

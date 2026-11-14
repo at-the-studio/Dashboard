@@ -68,7 +68,9 @@ def _nearest_cache(bot):
 
 
 def _nearest(cur, bot, born_ids, layout_ids):
-    """3 nearest laid-out memories (cosine on the stored 384-d embeddings) for each newborn. Cached per id, so the
+    """3 nearest laid-out memories (cosine on the stored embeddings) for each newborn. Width is
+    whatever the bot's model writes (Lang 512 since 2026-11-13, others 384) and is never assumed:
+    the shape check below drops anything that disagrees with the laid-out matrix. Cached per id, so the
     full embedding pull only happens in a minute when a memory was just formed (~40 a day)."""
     path, cache = _nearest_cache(bot)
     need = [i for i in born_ids if i not in cache]
