@@ -169,9 +169,9 @@ const NEON = {event: '#43f3ff', emotion: '#ff3fd2', creation: '#ffd24a', reflect
 const SPARE = ['#5cf2c8', '#ff9df0', '#b48cff', '#7cf0ff', '#ffb36b', '#9cff6b'];
 const typeCol = {}; let spare = 0;
 // The bulk type (event, ~93% of Lang's memories) is coloured by salience instead of by type, so the web isn't
-// one flat colour: minor = white, through pale green to green, and gold for the most important.
-// (Myra 2026-11-14: the blue ones white, the red ones green, keep the yellow ones yellow. Was blue/cyan/violet/magenta/gold.)
-const RAMP = ['#dfe7ef', '#ffffff', '#a6ffc4', '#4dff88', '#ffd36b'].map(c => new THREE.Color(c));
+// one flat colour: minor = white, through pale blue to blue, and gold for the most important.
+// (Myra 2026-11-14: low ones white, the old magenta ones blue, keep the yellow ones yellow. Was blue/cyan/violet/magenta/gold.)
+const RAMP = ['#dfe7ef', '#ffffff', '#9cc4ff', '#2f7bff', '#ffd36b'].map(c => new THREE.Color(c));
 const ramp = k => { const x = Math.max(0, Math.min(0.999, k)) * (RAMP.length - 1), i = Math.floor(x);
                     return RAMP[i].clone().lerp(RAMP[i + 1], x - i); };
 const colorFor = t => typeCol[t] || (typeCol[t] = NEON[t] || SPARE[spare++ % SPARE.length]);
