@@ -100,6 +100,10 @@
   #live{bottom:72px;right:26px;width:250px;text-align:right;line-height:1.65}
   body.embed #live{bottom:22px}
   #reticle.pulse{animation:corePulse 2.2s ease-out}
+  #reticle.pulseMyra{animation:corePulseMyra 2.2s ease-out}
+  @keyframes corePulseMyra{0%{opacity:.35;transform:scale(1);filter:none}
+    12%{opacity:1;transform:scale(1.35);filter:drop-shadow(0 0 14px #ff4fd8) drop-shadow(0 0 28px #ff4fd8)}
+    100%{opacity:.35;transform:scale(1);filter:none}}
   @keyframes corePulse{0%{opacity:.35;transform:scale(1);filter:none}
     12%{opacity:1;transform:scale(1.35);filter:drop-shadow(0 0 14px #4dff88) drop-shadow(0 0 28px #4dff88)}
     100%{opacity:.35;transform:scale(1);filter:none}}
@@ -706,10 +710,11 @@ function ingest(L) {
   // every reply runs on his character (character.xml is in every prompt), so the core pulses for each one;
   // recalls flash on top when the turn also pulled memories. An earlier version pulsed only when no recall was
   // within 60 s, but no-DB turns still touch 1-2 memories' last_accessed, so it almost never fired.
-  for (const t of L.replies || []) {
-    if (seenEv.has('c' + t)) continue;
-    seenEv.add('c' + t);
-    evs.push({t, kind: 'core'});
+  for (const r of L.replies || []) {
+    const [t, mine] = Array.isArray(r) ? r : [r, 0];   // [epoch, 1 if he was answering Myra]
+    if (seenEv.has('c' + t + ':' + mine)) continue;
+    seenEv.add('c' + t + ':' + mine);
+    evs.push({t, kind: 'core', mine: !!mine});
   }
   evs.sort((a, b) => a.t - b.t);
   if (firstLive && evs.length) {
@@ -727,8 +732,9 @@ function play(e) {
   const t = U.uTime.value;
   if (e.kind === 'core') {
     U.uShockP.value.set(0, 0, 0); U.uShockT.value = t;   // a wave out from the centre through the whole web
-    const r = $('reticle'); r.classList.remove('pulse'); void r.getBoundingClientRect(); r.classList.add('pulse');
-    feed(e.t, 'character', '#4dff88');
+    const r = $('reticle'), cls = e.mine ? 'pulseMyra' : 'pulse';   // bright pink when he is answering Myra
+    r.classList.remove('pulse', 'pulseMyra'); void r.getBoundingClientRect(); r.classList.add(cls);
+    feed(e.t, 'character', e.mine ? '#ff4fd8' : '#4dff88');
     return;
   }
   if (e.kind === 'born') {

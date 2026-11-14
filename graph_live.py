@@ -14,7 +14,8 @@ Neither holds memory text, names, user ids, channel ids or anything said. live_<
            nightly layout (they have no 3D spot yet; the page places them next to their nearest memories by
            embedding, and the ones formed inside WINDOW_S bloom in live)
   state    {stress, inhibition, coherence} + seeds: his state dials (see _state below)
-  replies  [epoch, ...]  when he sent a reply in the last WINDOW_S (timestamps only, from active_conversations)
+  replies  [[epoch, mine], ...]  when he sent a reply in the last WINDOW_S; mine = 1 if it answered the creator
+           (timestamps + that flag only, from active_conversations)
 
     python3 graph_live.py lang sydney     # one file per bot named
 Cron: every minute. About 0.6 s of CPU a run; only failures are written to graph_live.log.
@@ -176,10 +177,23 @@ def build_live(bot):
         # every reply he sent, timestamps only (no text, no channel): a turn that pulled no memories still ran on
         # his character, and the page pulses the core for it (Myra 2026-11-14: "if it doesnt access memories,
         # just make the middle circle core pulse")
+        # Each entry is [epoch, mine]: mine = 1 when the message he answered was from the creator (CREATOR_ID in the
+        # bot's .env), so the page can pulse pink for her (Myra 2026-11-14: "When I talk to him, have the center
+        # pulse bright pink"). Only the 0/1 flag leaves this script, never the id or the text.
         try:
-            cur.execute("SELECT DISTINCT UNIX_TIMESTAMP(created_at) FROM active_conversations WHERE message_role = 'assistant' "
-                        "AND created_at >= NOW() - INTERVAL %s SECOND ORDER BY 1 DESC LIMIT %s", (WINDOW_S, MAX_RECALLS))
-            replies = [int(r[0]) for r in cur.fetchall()]
+            cur.execute("SELECT id, channel_id, message_role, UNIX_TIMESTAMP(created_at), message_content FROM active_conversations "
+                        "WHERE created_at >= NOW() - INTERVAL %s SECOND ORDER BY created_at, id", (WINDOW_S + 300,))
+            creator = (env.get('CREATOR_ID') or '').strip()
+            last_user, seen_t, replies = {}, set(), []
+            for _id, ch, role, t, txt in cur.fetchall():
+                if role == 'user':
+                    last_user[ch] = txt or ''
+                elif role == 'assistant' and t >= now - WINDOW_S:
+                    mine = 1 if creator and f'<@{creator}>' in last_user.get(ch, '') else 0
+                    key = (int(t), mine)
+                    if key not in seen_t:
+                        seen_t.add(key); replies.append([int(t), mine])
+            replies = replies[-MAX_RECALLS:]
         except mysql.connector.Error:
             replies = []
     finally:
