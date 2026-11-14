@@ -20,7 +20,7 @@ Neither holds memory text, names, user ids, channel ids or anything said. live_<
     python3 graph_live.py lang sydney     # one file per bot named
 Cron: every minute. About 0.6 s of CPU a run; only failures are written to graph_live.log.
 """
-import json, os, sys, threading, time
+import json, os, re, sys, threading, time
 from datetime import datetime
 
 # mysql.connector pulls in numpy, and numpy's BLAS spins up a thread per core: 2.8 s of CPU a run instead of 0.6
@@ -56,6 +56,19 @@ BOTS = {
 }
 WINDOW_S = 600          # how far back recalls / births are listed (the page plays them ~90 s behind real time)
 MAX_RECALLS = 400
+# Reply pulse colour per speaker (Myra 2026-11-14: "pulse a different color for each known user ... I will tell
+# them privately what their color is"). Keyed by Discord ID, Lang only. Anyone not listed pulses the default green.
+# Only the hex leaves this script (into the public live JSON), never the id or the text.
+PULSE_COLORS = {
+    'lang': {
+        '966507927756234823': '#ff4fd8',    # Myra: pink
+        '1192274251089199224': '#ff4fd8',   # Myra (alt): pink
+        '1054583808575426630': '#ffffff',   # Foggy: white
+        '1295428631799267512': '#3d7bff',   # Blue Hermit: blue
+        '454484971470585857': '#c6ff1a',    # surjikal: lime green
+    },
+}
+_SPEAKER = re.compile(r'^\[[^\]\n]*\|\s*<@(\d+)>\]')   # stored user turns start "[name | <@id>]: ..."
 MAX_BORN = 200
 NEAREST = 3
 
@@ -185,12 +198,17 @@ def build_live(bot):
             cur.execute("SELECT id, channel_id, message_role, UNIX_TIMESTAMP(created_at), message_content FROM active_conversations "
                         "WHERE created_at >= NOW() - INTERVAL %s SECOND ORDER BY created_at, id", (WINDOW_S + 300,))
             creator = (env.get('CREATOR_ID') or '').strip()
+            colors = PULSE_COLORS.get(bot, {})
             last_user, seen_t, replies = {}, set(), []
             for _id, ch, role, t, txt in cur.fetchall():
                 if role == 'user':
                     last_user[ch] = txt or ''
                 elif role == 'assistant' and t >= now - WINDOW_S:
-                    mine = 1 if creator and f'<@{creator}>' in last_user.get(ch, '') else 0
+                    m = _SPEAKER.match(last_user.get(ch, ''))
+                    if colors:   # second field: the speaker's hex colour, or 0 for the default green
+                        mine = colors.get(m.group(1), 0) if m else 0
+                    else:        # bots without a colour list keep the old 0/1 creator flag
+                        mine = 1 if creator and f'<@{creator}>' in last_user.get(ch, '') else 0
                     key = (int(t), mine)
                     if key not in seen_t:
                         seen_t.add(key); replies.append([int(t), mine])

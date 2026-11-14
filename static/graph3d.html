@@ -101,6 +101,13 @@
   body.embed #live{bottom:22px}
   #reticle.pulse{animation:corePulse 2.2s ease-out}
   #reticle.pulseMyra{animation:corePulseMyra 2.2s ease-out}
+  /* per-person colour (graph_live.py PULSE_COLORS): the page sets --pc on the reticle before adding the class */
+  #reticle.pulseUser{animation:corePulseUser 2.2s ease-out}
+  #reticle.pulseUser > g{animation:ringUser 2.2s ease-out}
+  @keyframes ringUser{0%,55%{stroke:var(--pc);stroke-width:2.2}100%{stroke:#43f3ff;stroke-width:1}}
+  @keyframes corePulseUser{0%{opacity:.35;transform:scale(1);filter:none}
+    12%{opacity:1;transform:scale(1.35);filter:drop-shadow(0 0 14px var(--pc)) drop-shadow(0 0 28px var(--pc))}
+    100%{opacity:.35;transform:scale(1);filter:none}}
   /* the circle itself changes colour, not just its glow (Myra: "i want the literal circle to turn pink") */
   #reticle.pulse > g{animation:ringGreen 2.2s ease-out}
   #reticle.pulseMyra > g{animation:ringPink 2.2s ease-out}
@@ -764,11 +771,12 @@ function ingest(L) {
   // recalls flash on top when the turn also pulled memories. An earlier version pulsed only when no recall was
   // within 60 s, but no-DB turns still touch 1-2 memories' last_accessed, so it almost never fired.
   for (const r of L.replies || []) {
-    const [t, mine] = Array.isArray(r) ? r : [r, 0];   // [epoch, 1 if he was answering Myra]
-    if (seenEv.has('c' + t + ':' + mine)) continue;
-    seenEv.add('c' + t + ':' + mine);
+    const [t, mine] = Array.isArray(r) ? r : [r, 0];   // [epoch, 0 | 1 (Myra, old format) | '#hex' speaker colour]
+    if (seenEv.has('c' + t)) continue;   // one pulse per reply, whichever writer (cron / dashboard) reported it
+    seenEv.add('c' + t);
     if (firstLive) continue;   // replies from before the page opened are not replayed: a refresh is not a burst of pulses
-    evs.push({t, kind: 'core', mine: !!mine});
+    const col = typeof mine === 'string' && /^#[0-9a-f]{6}$/i.test(mine) ? mine : (mine ? '#ff4fd8' : '');
+    evs.push({t, kind: 'core', col});
   }
   evs.sort((a, b) => a.t - b.t);
   if (firstLive && evs.length) {
@@ -786,9 +794,10 @@ function play(e) {
   const t = U.uTime.value;
   if (e.kind === 'core') {
     U.uShockP.value.set(0, 0, 0); U.uShockT.value = t;   // a wave out from the centre through the whole web
-    const r = $('reticle'), cls = e.mine ? 'pulseMyra' : 'pulse';   // bright pink when he is answering Myra
-    r.classList.remove('pulse', 'pulseMyra'); void r.getBoundingClientRect(); r.classList.add(cls);
-    feed(e.t, 'neural activity', e.mine ? '#ff4fd8' : '#4dff88');
+    const r = $('reticle'), cls = e.col ? 'pulseUser' : 'pulse';   // the speaker's own colour, else green
+    if (e.col) r.style.setProperty('--pc', e.col);
+    r.classList.remove('pulse', 'pulseMyra', 'pulseUser'); void r.getBoundingClientRect(); r.classList.add(cls);
+    feed(e.t, 'neural activity', e.col || '#4dff88');
     return;
   }
   if (e.kind === 'born') {
