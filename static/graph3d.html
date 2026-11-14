@@ -64,6 +64,8 @@
   #tl .t{font-size:22px;font-weight:900;letter-spacing:.22em}
   #tl .sub{margin-top:6px}
   #tl .sub b{color:var(--mag);font-weight:400;text-shadow:0 0 8px rgba(255,63,210,.7)}
+  #key{margin-top:10px;display:flex;gap:16px;flex-wrap:wrap}
+  #key i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;vertical-align:0;box-shadow:0 0 8px currentColor}
   #tr{top:22px;right:26px;text-align:right;line-height:1.7}
   #tr .t{font-size:18px;font-weight:700}
   #bl{bottom:22px;left:26px;line-height:1.75}
@@ -122,7 +124,8 @@
   <g id="retspin"><path d="M75 19a56 56 0 0 1 48 27" stroke-width="2.5"/><path d="M75 131a56 56 0 0 1-48-27" stroke-width="2.5"/></g></g></svg>
 
 <div id="tl" class="hud"><div class="t" id="title">LANG // MEMORY CORE</div>
-  <div class="sub noembed">neural cartography &middot; <b>&#9679; live</b></div></div>
+  <div class="sub noembed">neural cartography &middot; <b>&#9679; live</b></div>
+  <div id="key"><span><i style="background:#ffffff"></i>minor</span><span><i style="background:#2f7bff"></i>important</span><span><i style="background:#ffd36b"></i>most important</span></div></div>
 <div id="tr" class="hud"><div class="t" id="clock">--:--:--</div><div id="date"></div><div class="noembed">bearing <span id="bearing" style="color:var(--ink)">000.0&deg;</span></div><div id="layoutAge" class="noembed"></div></div>
 <div id="bl" class="hud">
   <div>memories <span class="v" id="sMem">0</span></div>
