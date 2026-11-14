@@ -122,6 +122,34 @@
   @media (max-width:700px){#tl .t{font-size:15px}#br,#reticle{display:none}#trace{left:16px;right:16px;width:auto;top:auto;bottom:90px;transform:none}
     #live{width:180px}.sb i{width:70px}}
   @media (max-height:460px){#legend,#reticle,#br{display:none}#live{bottom:12px}#feed{min-height:0}}
+  /* ---- embed HUD (Myra 2026-11-14 mock-up): title box top-left, stacked boxes down the right, bigger text ---- */
+  #eTitle,#eCol,#eCtl{display:none}
+  body.embed #eCtl{display:block;position:fixed;bottom:18px;left:18px;z-index:6;pointer-events:none}
+  body.nohud #eCtl{opacity:0}
+  #eCtl .eh{font-size:18px}#eCtl .er{font-size:13px}
+  @media (max-height:640px) and (min-width:701px){body.embed #eCol{gap:8px}.ebox{padding:7px 12px}.ebox .eh{font-size:18px;margin-bottom:3px}
+    .ebox .er,.ebox .ev,body.embed #key,body.embed #feed{font-size:13px}.ebox .ev{margin-bottom:1px}body.embed #clock{font-size:24px}
+    body.embed #feed{min-height:50px}#eCtl .er{font-size:12px}}
+  body.embed #tl,body.embed #tr,body.embed #bl,body.embed #live{display:none!important}
+  body.embed #eTitle{display:block;position:fixed;top:18px;left:18px;z-index:6;pointer-events:none}
+  body.embed #eCol{display:flex;flex-direction:column;gap:12px;position:fixed;top:18px;right:18px;width:270px;z-index:6;pointer-events:none}
+  body.nohud #eTitle,body.nohud #eCol{opacity:0}
+  .ebox{background:rgba(64,82,150,.55);border:1px solid #7a4dff;box-shadow:0 0 14px rgba(122,77,255,.35);padding:10px 14px;
+        backdrop-filter:blur(3px);color:#9dff2e;font-family:Orbitron,sans-serif;text-transform:uppercase;letter-spacing:.06em}
+  #eTitle.ebox{padding:14px 18px}
+  #eTitle .n{font-size:30px;font-weight:700;line-height:1.1}
+  #eTitle .s{font-size:18px;margin-top:4px}
+  .ebox .eh{font-size:24px;font-weight:900;color:#0a1450;-webkit-text-stroke:1.2px #e8f0ff;letter-spacing:.08em;margin-bottom:6px}
+  .ebox .er{font-size:15px;line-height:1.35}
+  .ebox .ev{text-align:right;font-size:17px;margin-bottom:4px}
+  body.embed #clock{font-family:Orbitron,sans-serif;font-size:30px;font-weight:900;color:#0a1450;-webkit-text-stroke:1.2px #e8f0ff;text-shadow:none;text-align:center}
+  body.embed #date{font-size:14px;text-align:center;margin-top:2px}
+  body.embed #key{display:flex;flex-direction:column;gap:5px;margin:0;font-size:15px}
+  body.embed #key i{width:11px;height:11px;margin-right:9px}
+  body.embed #feed{font-family:'Share Tech Mono',monospace;font-size:15px;min-height:70px;margin:0;letter-spacing:.04em}
+  @media (max-width:700px){body.embed #eCol{width:170px;gap:8px}#eTitle .n{font-size:18px}#eTitle .s{font-size:12px}
+    .ebox .eh{font-size:15px}.ebox .er,.ebox .ev,body.embed #key,body.embed #feed{font-size:11px}body.embed #clock{font-size:18px}
+    body.embed #eCtl{display:none}}
 </style></head><body>
 
 <div id="boot"><div class="t">INITIALIZING MEMORY CORE</div><div class="line"><div id="bootbar"></div></div><div class="msg" id="bootmsg">linking to archive&hellip;</div></div>
@@ -147,6 +175,17 @@
   <div><b>space</b> pause &middot; <b>h</b> hud &middot; <b>f</b> fullscreen &middot; <b>esc</b> reset</div></div>
 <div id="live" class="hud"><div class="lh">neural activity</div><div id="feed"><div>listening&hellip;</div></div>
   <div class="lh noembed" style="margin-top:10px">state</div><div id="stateBars" class="noembed"></div></div>
+<div id="eTitle" class="ebox"><div class="n" id="eName">LANG MODELLE</div><div class="s">live neural activity</div></div>
+<div id="eCtl" class="ebox"><div class="eh">controls:</div>
+  <div class="er">drag &middot; rotate</div><div class="er">scroll &middot; zoom</div><div class="er">right-drag &middot; move</div>
+  <div class="er">space &middot; stop / start spin</div><div class="er">F &middot; fullscreen</div><div class="er">H &middot; hide / show text</div></div>
+<div id="eCol">
+  <div class="ebox" id="eTime"></div>
+  <div class="ebox" id="eStats"><div class="eh">stats:</div><div class="er">live memories</div><div class="ev" id="eMem"></div>
+    <div class="er">synaptic links</div><div class="ev" id="eLinks"></div></div>
+  <div class="ebox" id="eKey"><div class="eh">legend:</div></div>
+  <div class="ebox" id="eAct"><div class="eh">activity:</div></div>
+</div>
 <div id="trace"></div>
 <button id="back">&#9666; 2D map</button>
 
@@ -164,6 +203,14 @@ const BOT = QS.get('bot') || 'lang';
 const EMBED = QS.get('embed') === '1';     // public, read-only, no memory text (see the header)
 if (EMBED) document.body.classList.add('embed');
 if (QS.get('hud') === '0') document.body.classList.add('nohud');
+if (EMBED) {
+  // embed HUD: move the live elements (still updated by the same code) into the boxed layout
+  $('eName').textContent = BOT === 'lang' ? 'LANG MODELLE' : BOT.toUpperCase();
+  $('eTime').append($('clock'), $('date'));
+  $('eMem').append($('sMem')); $('eLinks').append($('sLinks'));
+  $('eKey').append($('key')); $('eAct').append($('feed'));
+}
+
 const ROOM = 320;               // room for memories formed after last night's layout (live feed lists up to 200)
 let DELAY = 35;                 // seconds behind real time events play: 35 when only polling (cron 15 s + poll 15 s + margin),
                                 // 3 while the push stream is connected (the dashboard pings within ~1 s of a change)
