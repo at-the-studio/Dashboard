@@ -719,6 +719,7 @@ function ingest(L) {
     const [t, mine] = Array.isArray(r) ? r : [r, 0];   // [epoch, 1 if he was answering Myra]
     if (seenEv.has('c' + t + ':' + mine)) continue;
     seenEv.add('c' + t + ':' + mine);
+    if (firstLive) continue;   // replies from before the page opened are not replayed: a refresh is not a burst of pulses
     evs.push({t, kind: 'core', mine: !!mine});
   }
   evs.sort((a, b) => a.t - b.t);
