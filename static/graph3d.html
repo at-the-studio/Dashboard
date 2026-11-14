@@ -165,7 +165,7 @@ const EMBED = QS.get('embed') === '1';     // public, read-only, no memory text 
 if (EMBED) document.body.classList.add('embed');
 if (QS.get('hud') === '0') document.body.classList.add('nohud');
 const ROOM = 320;               // room for memories formed after last night's layout (live feed lists up to 200)
-const DELAY = 90;               // seconds behind real time the live events play (cron 60 s + poll 15 s + margin)
+const DELAY = 35;               // seconds behind real time the live events play (graph_live every 15 s + poll 15 s + margin)
 const TOP_SIM = 2;              // keep in step with graph.html / graph_layout.py
 const PULSES = 900;             // strongest links that carry travelling light
 const SCENE_R = 100;            // the web is scaled to about this radius
