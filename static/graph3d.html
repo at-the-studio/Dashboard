@@ -739,7 +739,7 @@ function play(e) {
     U.uShockP.value.set(0, 0, 0); U.uShockT.value = t;   // a wave out from the centre through the whole web
     const r = $('reticle'), cls = e.mine ? 'pulseMyra' : 'pulse';   // bright pink when he is answering Myra
     r.classList.remove('pulse', 'pulseMyra'); void r.getBoundingClientRect(); r.classList.add(cls);
-    feed(e.t, 'character', e.mine ? '#ff4fd8' : '#4dff88');
+    feed(e.t, 'neural activity', e.mine ? '#ff4fd8' : '#4dff88');
     return;
   }
   if (e.kind === 'born') {
@@ -754,7 +754,7 @@ function play(e) {
   ix.forEach((i, k) => fire(i, t + k * 0.12, strength));
   // recalled together in one turn = one thought: a gold strand through them
   for (let k = 1; k < Math.min(ix.length, 9); k++) burst(P(ix[k - 1]), P(ix[k]), t + 0.25 + k * 0.18, 1.6, GOLD);
-  feed(e.t, 'recall &times;' + ix.length, '#ffffff');
+  feed(e.t, 'recalled memories', '#ffffff');
 }
 ingest(live0);
 setInterval(() => getLive().then(ingest), 15000);
