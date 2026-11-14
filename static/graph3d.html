@@ -99,7 +99,7 @@
   body.embed #live{bottom:22px}
   #reticle.pulse{animation:corePulse 2.2s ease-out}
   @keyframes corePulse{0%{opacity:.35;transform:scale(1);filter:none}
-    12%{opacity:1;transform:scale(1.35);filter:drop-shadow(0 0 14px #43f3ff) drop-shadow(0 0 28px #ff3fd2)}
+    12%{opacity:1;transform:scale(1.35);filter:drop-shadow(0 0 14px #4dff88) drop-shadow(0 0 28px #4dff88)}
     100%{opacity:.35;transform:scale(1);filter:none}}
   #live .lh{font-family:Orbitron,sans-serif;font-size:10px;color:var(--cyan);letter-spacing:.24em;text-shadow:0 0 8px rgba(67,243,255,.6)}
   #feed{min-height:60px;font-size:10px;margin-top:4px}
@@ -724,13 +724,13 @@ function play(e) {
   if (e.kind === 'core') {
     U.uShockP.value.set(0, 0, 0); U.uShockT.value = t;   // a wave out from the centre through the whole web
     const r = $('reticle'); r.classList.remove('pulse'); void r.getBoundingClientRect(); r.classList.add('pulse');
-    feed(e.t, 'character', '#ff3fd2');
+    feed(e.t, 'character', '#4dff88');
     return;
   }
   if (e.kind === 'born') {
     const st = e.b[2] === 'state_event';
     addBorn(e.b, true);
-    feed(e.t, st ? 'state shift' : 'new memory &middot; ' + esc(String(e.b[2]).replace(/_/g, ' ')), st ? '#ff3fd2' : '#ffd36b');
+    feed(e.t, st ? 'state shift' : 'new memory &middot; ' + esc(String(e.b[2]).replace(/_/g, ' ')), st ? '#4dff88' : '#ffd36b');
     return;
   }
   const ix = e.ids.map(id => idx.get(id)).filter(i => i !== undefined);
@@ -739,7 +739,7 @@ function play(e) {
   ix.forEach((i, k) => fire(i, t + k * 0.12, strength));
   // recalled together in one turn = one thought: a gold strand through them
   for (let k = 1; k < Math.min(ix.length, 9); k++) burst(P(ix[k - 1]), P(ix[k]), t + 0.25 + k * 0.18, 1.6, GOLD);
-  feed(e.t, 'recall &times;' + ix.length, '#43f3ff');
+  feed(e.t, 'recall &times;' + ix.length, '#ffffff');
 }
 ingest(live0);
 setInterval(() => getLive().then(ingest), 15000);
