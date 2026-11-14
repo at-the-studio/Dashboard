@@ -1660,6 +1660,7 @@ import queue as _queue
 import graph_live as _gl
 
 _live_subs = {b: set() for b in _gl.BOTS}
+LIVE_PUSH_MAX = 50   # open push connections across all bots; past this, pages poll every 15 s instead
 _live_lock = threading.Lock()
 
 
@@ -1708,6 +1709,11 @@ for _b in _gl.BOTS:
 def live_stream(bot):
     if bot not in _live_subs:
         return Response("unknown bot", status=404)
+    # Each open page holds one dashboard thread, and the dashboard also runs the bots: cap it (Myra 2026-11-14:
+    # "cap it to 50"). 204 tells EventSource to stop retrying; that page falls back to its 15 s polling.
+    with _live_lock:
+        if sum(len(v) for v in _live_subs.values()) >= LIVE_PUSH_MAX:
+            return Response(status=204)
     q = _queue.Queue()
 
     def gen():
