@@ -31,6 +31,8 @@
                 together in one turn get a gold strand between them (one thought)
     new memory  blooms in beside its nearest memories, which send light into it; a state_event memory (his
                 state moved) also sends a shockwave through the whole web
+    core        a reply that recalled no memories (he answered from his character alone): the centre reticle
+                pulses and a wave runs out from the middle of the web
     state       stress warms the rings red, quickens the pulses and the bloom; low coherence makes the web
                 jitter; high inhibition slows the turn. Bars at the bottom right show the three dials.
   On load the last 10 minutes are replayed quickly so the page is never dead on arrival.
@@ -95,6 +97,10 @@
   #boot .msg{font-size:11px;letter-spacing:.2em;color:var(--dim);text-transform:uppercase;text-align:center;max-width:80vw}
   #live{bottom:72px;right:26px;width:250px;text-align:right;line-height:1.65}
   body.embed #live{bottom:22px}
+  #reticle.pulse{animation:corePulse 2.2s ease-out}
+  @keyframes corePulse{0%{opacity:.35;transform:scale(1);filter:none}
+    12%{opacity:1;transform:scale(1.35);filter:drop-shadow(0 0 14px #43f3ff) drop-shadow(0 0 28px #ff3fd2)}
+    100%{opacity:.35;transform:scale(1);filter:none}}
   #live .lh{font-family:Orbitron,sans-serif;font-size:10px;color:var(--cyan);letter-spacing:.24em;text-shadow:0 0 8px rgba(67,243,255,.6)}
   #feed{min-height:60px;font-size:10px;margin-top:4px}
   #feed div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -693,6 +699,14 @@ function ingest(L) {
     (byT.get(t) || byT.set(t, []).get(t)).push(id);
   }
   byT.forEach((ids, t) => evs.push({t, kind: 'recall', ids}));
+  // a reply that pulled no memories still ran on his character: the core pulses for it
+  const recT = (L.recalls || []).map(r => r[1]);
+  for (const t of L.replies || []) {
+    if (seenEv.has('c' + t)) continue;
+    seenEv.add('c' + t);
+    if (recT.some(r => r >= t - 60 && r <= t + 5)) continue;   // that turn recalled memories: the recall shows it
+    evs.push({t, kind: 'core'});
+  }
   evs.sort((a, b) => a.t - b.t);
   if (firstLive && evs.length) {
     const t0 = evs[0].t, span = Math.max(1, evs[evs.length - 1].t - t0);
@@ -707,6 +721,12 @@ function ingest(L) {
 }
 function play(e) {
   const t = U.uTime.value;
+  if (e.kind === 'core') {
+    U.uShockP.value.set(0, 0, 0); U.uShockT.value = t;   // a wave out from the centre through the whole web
+    const r = $('reticle'); r.classList.remove('pulse'); void r.getBoundingClientRect(); r.classList.add('pulse');
+    feed(e.t, 'character', '#ff3fd2');
+    return;
+  }
   if (e.kind === 'born') {
     const st = e.b[2] === 'state_event';
     addBorn(e.b, true);

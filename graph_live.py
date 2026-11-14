@@ -14,6 +14,7 @@ Neither holds memory text, names, user ids, channel ids or anything said. live_<
            nightly layout (they have no 3D spot yet; the page places them next to their nearest memories by
            embedding, and the ones formed inside WINDOW_S bloom in live)
   state    {stress, inhibition, coherence} + seeds: his state dials (see _state below)
+  replies  [epoch, ...]  when he sent a reply in the last WINDOW_S (timestamps only, from active_conversations)
 
     python3 graph_live.py lang sydney     # one file per bot named
 Cron: every minute. About 0.6 s of CPU a run; only failures are written to graph_live.log.
@@ -172,9 +173,18 @@ def build_live(bot):
         born = [[r[0], int(r[1]), (r[2] or 'memory').lower(), round(float(r[3] if r[3] is not None else 0.5), 2),
                  near.get(r[0], [])] for r in brows]
         state = _state(cur, cfg, seeds, now)
+        # every reply he sent, timestamps only (no text, no channel): a turn that pulled no memories still ran on
+        # his character, and the page pulses the core for it (Myra 2026-11-14: "if it doesnt access memories,
+        # just make the middle circle core pulse")
+        try:
+            cur.execute("SELECT DISTINCT UNIX_TIMESTAMP(created_at) FROM active_conversations WHERE message_role = 'assistant' "
+                        "AND created_at >= NOW() - INTERVAL %s SECOND ORDER BY 1 DESC LIMIT %s", (WINDOW_S, MAX_RECALLS))
+            replies = [int(r[0]) for r in cur.fetchall()]
+        except mysql.connector.Error:
+            replies = []
     finally:
         db.close()
-    out = {'now': now, 'window': WINDOW_S, 'recalls': recalls, 'born': born, 'state': state, 'seeds': seeds}
+    out = {'now': now, 'window': WINDOW_S, 'recalls': recalls, 'born': born, 'state': state, 'seeds': seeds, 'replies': replies}
     path = os.path.join(HERE, 'static', f'live_{bot}.json')
     with open(path + '.tmp', 'w') as f:
         json.dump(out, f, separators=(',', ':'))
@@ -189,7 +199,7 @@ if __name__ == '__main__':
         try:
             o = build_live(_bot)
             if '-v' in sys.argv:
-                print(f"[LIVE] {_bot}: recalls {len(o['recalls'])}, born {len(o['born'])}, state {o['state']}")
+                print(f"[LIVE] {_bot}: recalls {len(o['recalls'])}, born {len(o['born'])}, replies {len(o['replies'])}, state {o['state']}")
         except Exception as e:   # cron log: only failures are written
             _bad += 1
             print(f"[LIVE] {datetime.now():%Y-%m-%d %H:%M:%S} {_bot} failed: {type(e).__name__}: {e}")
