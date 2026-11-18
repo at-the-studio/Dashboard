@@ -16,6 +16,9 @@ Neither holds memory text, names, user ids, channel ids or anything said. live_<
   state    {stress, inhibition, coherence} + seeds: his state dials (see _state below)
   replies  [[epoch, mine], ...]  when he sent a reply in the last WINDOW_S; mine = 1 if it answered the creator
            (timestamps + that flag only, from active_conversations)
+  acts     [[epoch, kind], ...]  things he did in the last WINDOW_S other than replying: searching the web, Moltbook,
+           P2PCLAW, his paper, hearing audio, ... (Myra 2026-11-18). Read from the bot's activity_pulses.jsonl, which
+           holds only {t, k}; a kind not in ACT_KINDS is dropped, so nothing else can ride along into the public file.
 
     python3 graph_live.py lang sydney     # one file per bot named
 Cron: every minute. About 0.6 s of CPU a run; only failures are written to graph_live.log.
@@ -44,6 +47,7 @@ def _sydney_sample(d):   # her state_samples.jsonl lines are {"ts", "s", "i", "c
 BOTS = {
     'lang': {'env': '/home/lang/Downloads/LangFinal/Lang/.env', 'db': 'lang_memories', 'persona': 'lang',
              'samples': '/home/lang/Downloads/LangFinal/Lang/state_samples.jsonl', 'sample': _lang_sample,
+             'activity': '/home/lang/Downloads/LangFinal/Lang/activity_pulses.jsonl',
              'seeds': lambda env: {'stress': float(env.get('STATE_SEED_STRESS') or 0.20),
                                    'inhibition': float(env.get('STATE_SEED_INHIBITION') or 0.60),
                                    'coherence': float(env.get('STATE_SEED_COHERENCE') or 0.90)},
@@ -72,6 +76,33 @@ PULSE_COLORS = {
 _SPEAKER = re.compile(r'^\[[^\]\n]*\|\s*<@(\d+)>\]')   # stored user turns start "[name | <@id>]: ..."
 MAX_BORN = 200
 NEAREST = 3
+# Same list as Lang/activity_pulse.py KINDS. The page draws one labelled node per kind around the core.
+ACT_KINDS = ('web', 'moltbook', 'p2pclaw', 'research', 'making', 'own', 'self_note',
+             'dreaming', 'voice', 'party', 'hearing', 'sight')
+MAX_ACTS = 200
+
+
+def _acts(cfg, now):
+    """[[epoch, kind], ...] from the last WINDOW_S of the bot's activity file (its tail only; Lang trims it)."""
+    path = cfg.get('activity')
+    if not path:
+        return []
+    try:
+        with open(path, 'rb') as f:
+            f.seek(0, 2); f.seek(max(0, f.tell() - 32768))
+            lines = f.read().decode('utf-8', 'ignore').splitlines()
+    except FileNotFoundError:
+        return []
+    out = []
+    for ln in lines:
+        try:
+            d = json.loads(ln)
+            t, k = int(d['t']), d['k']
+        except (ValueError, KeyError, TypeError):
+            continue
+        if k in ACT_KINDS and now - WINDOW_S <= t <= now + 60:
+            out.append([t, k])
+    return out[-MAX_ACTS:]
 
 
 def _nearest_cache(bot):
@@ -218,7 +249,8 @@ def build_live(bot):
             replies = []
     finally:
         db.close()
-    out = {'now': now, 'window': WINDOW_S, 'recalls': recalls, 'born': born, 'state': state, 'seeds': seeds, 'replies': replies}
+    out = {'now': now, 'window': WINDOW_S, 'recalls': recalls, 'born': born, 'state': state, 'seeds': seeds, 'replies': replies,
+           'acts': _acts(cfg, now)}
     path = os.path.join(HERE, 'static', f'live_{bot}.json')
     tmp = f'{path}.{os.getpid()}.{threading.get_ident()}.tmp'   # cron and the dashboard both write: no shared tmp
     with open(tmp, 'w') as f:
@@ -244,7 +276,8 @@ if __name__ == '__main__':
             try:
                 o = build_live(_bot)
                 if '-v' in sys.argv:
-                    print(f"[LIVE] {_bot}: recalls {len(o['recalls'])}, born {len(o['born'])}, replies {len(o['replies'])}, state {o['state']}")
+                    print(f"[LIVE] {_bot}: recalls {len(o['recalls'])}, born {len(o['born'])}, replies {len(o['replies'])}, "
+                          f"acts {len(o['acts'])}, state {o['state']}")
             except Exception as e:   # cron log: only failures are written
                 _bad += 1
                 print(f"[LIVE] {datetime.now():%Y-%m-%d %H:%M:%S} {_bot} failed: {type(e).__name__}: {e}")

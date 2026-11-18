@@ -1714,6 +1714,10 @@ def _live_watch(bot):
             cur.execute("SELECT (SELECT MAX(id) FROM active_conversations), "
                         "(SELECT MAX(last_accessed) FROM memory_nodes), (SELECT MAX(created_at) FROM memory_nodes)")
             sig = tuple(str(v) for v in cur.fetchone()); cur.close()
+            try:   # his activity file too (web, Moltbook, P2PCLAW, ... Myra 2026-11-18): a new line pushes like a reply
+                sig += (str(os.path.getmtime(cfg['activity'])) if cfg.get('activity') else '',)
+            except OSError:
+                sig += ('',)
             if sig != last:
                 if last is not None:
                     _gl.build_live(bot)
