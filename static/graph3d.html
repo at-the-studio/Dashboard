@@ -516,7 +516,7 @@ const ACT = {web: ['web', 'web search', '#22e4ff'], moltbook: ['moltbook', 'on m
              voice: ['voice', 'speaking aloud', '#8affc1'], party: ['party', 'listening party', '#ff6f91'],
              hearing: ['hearing', 'listening', '#8fd0ff'], sight: ['sight', 'seeing an image', '#ffee33']};
 const ACT_ORDER = ['web', 'moltbook', 'p2pclaw', 'research', 'making', 'own', 'self_note', 'dreaming', 'voice', 'party', 'hearing', 'sight'];
-const AR = SCENE_R * 1.22, actPos = {}, actIdx = {}, actLab = {};
+const AR = SCENE_R * 1.22, actPos = {}, actIdx = {};
 const apos = new Float32Array(ACT_ORDER.length * 3), acol = new Float32Array(ACT_ORDER.length * 3),
       aft = new Float32Array(ACT_ORDER.length).fill(-1e4);
 ACT_ORDER.forEach((k, i) => {
@@ -544,22 +544,6 @@ const actMat = new THREE.ShaderMaterial({
                   gl_FragColor = vec4(vCol * (0.5 + 0.9 * pow(1.0 - d, 5.0)), pow(1.0 - d, 1.8) * vA); }`
 });
 { const o = new THREE.Points(ag, actMat); o.frustumCulled = false; scene.add(o); }
-function drawLabel(s, txt, color) {
-  const c = s.userData.canvas, x = c.getContext('2d');
-  x.clearRect(0, 0, c.width, c.height);
-  x.font = '30px "Share Tech Mono", ui-monospace, monospace'; x.textAlign = 'center'; x.textBaseline = 'middle';
-  x.shadowColor = color; x.shadowBlur = 8; x.fillStyle = color; x.fillText(txt, c.width / 2, c.height / 2);
-  s.material.map.needsUpdate = true;
-}
-ACT_ORDER.forEach(k => {
-  const c = document.createElement('canvas'); c.width = 256; c.height = 64;
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({map: t, transparent: true, depthWrite: false, fog: false, opacity: 0}));
-  s.userData = {canvas: c, t: -1e4}; s.scale.set(26, 6.5, 1);
-  const p = actPos[k]; s.position.set(p[0] * 1.1, 7, p[2] * 1.1);
-  drawLabel(s, ACT[k][0], ACT[k][2]); scene.add(s); actLab[k] = s;
-});
-if (document.fonts) document.fonts.ready.then(() => ACT_ORDER.forEach(k => drawLabel(actLab[k], ACT[k][0], ACT[k][2])));
 
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
@@ -775,7 +759,7 @@ function ingest(L) {
 }
 function playAct(e) {
   const A = ACT[e.k], t = U.uTime.value, p = actPos[e.k], c = new THREE.Color(A[2]);
-  aft[actIdx[e.k]] = t; ag.attributes.aT.needsUpdate = true; actLab[e.k].userData.t = t;
+  aft[actIdx[e.k]] = t; ag.attributes.aT.needsUpdate = true;
   for (let n = 0; n < 4; n++) burst(p, [0, 0, 0], t + n * 0.18, 1.5, c);
   setTimeout(() => {
     U.uShockP.value.set(0, 0, 0); U.uShockT.value = U.uTime.value;
@@ -847,10 +831,6 @@ function frame(now) {
   U.uIntro.value = Math.min(1.6, (now - intro0) / 4200 * 1.6);
   const fade = Math.min(1, Math.max(0, (U.uIntro.value - 0.7) / 0.6));
   [...holo.children, ...grid.children].forEach(o => { o.material.opacity = o.material.userData.base * fade; });
-  for (const k in actLab) {
-    const s = actLab[k], since = U.uTime.value - s.userData.t;
-    s.material.opacity = fade * (0.4 + 0.6 * (since >= 0 ? Math.exp(-since * 0.45) : 0));
-  }
   holo.rotation.y += dt * 0.05; r1.rotation.z += dt * 0.03; r2.rotation.y -= dt * 0.07; grid.rotation.y -= dt * 0.012;
   stars.rotation.y += dt * stars.userData.spin; haze.rotation.y += dt * haze.userData.spin;
   if (!paused && !controls.autoRotate && focus < 0 && now - idleSince > 6000) controls.autoRotate = true;
