@@ -273,7 +273,8 @@ if (EMBED) controls.enablePan = true;
 const U = {uTime: {value: 0}, uIntro: {value: 0}, uScale: {value: innerHeight * 0.5 * renderer.getPixelRatio()},
            uHover: {value: -1}, uFocus: {value: 0},
            uWob: {value: 0.35}, uTw: {value: 0}, uPc: {value: 0},
-           uShockP: {value: new THREE.Vector3()}, uShockT: {value: -1e4}};
+           uShockP: {value: new THREE.Vector3()}, uShockT: {value: -1e4},
+           uBass: {value: 0}, uLoud: {value: 0}};   // party music (2026-11-23), 0 when nothing plays
 
 const col = new Float32Array(CAP * 3), size = new Float32Array(CAP), phase = new Float32Array(CAP),
       delay = new Float32Array(CAP), aidx = new Float32Array(CAP), lit = new Float32Array(CAP).fill(1);
@@ -331,7 +332,7 @@ const INTRO_GLSL = `
 const nodeMat = new THREE.ShaderMaterial({
   uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   vertexShader: INTRO_GLSL + `
-    uniform float uTime, uScale, uHover, uFocus, uWob, uTw, uShockT; uniform vec3 uShockP;
+    uniform float uTime, uScale, uHover, uFocus, uWob, uTw, uShockT, uBass, uLoud; uniform vec3 uShockP;
     attribute vec3 aColor; attribute float aSize, aPhase, aDelay, aIdx, aLit, aDens, aFlash, aAmp, aBorn;
     varying vec3 vCol; varying float vA;
     void main() {
@@ -347,11 +348,12 @@ const nodeMat = new THREE.ShaderMaterial({
       float tw = 0.82 + 0.18 * sin(uTw * 2.1 + aPhase * 3.0);
       float hov = abs(aIdx - uHover) < 0.5 ? 2.6 : 1.0;
       float dimF = mix(1.0, mix(0.12, 1.0, aLit), uFocus);
-      gl_PointSize = aSize * tw * hov * uScale / -mv.z * mix(0.6, 1.0, dimF) * mix(0.55, 1.0, sqrt(aDens)) * (1.0 + 1.6 * fl) * bk;
+      gl_PointSize = aSize * tw * hov * uScale / -mv.z * mix(0.6, 1.0, dimF) * mix(0.55, 1.0, sqrt(aDens)) * (1.0 + 1.6 * fl) * bk * (1.0 + 0.4 * uBass);
       gl_Position = projectionMatrix * mv;
       vCol = hov > 1.0 ? vec3(1.0) : mix(aColor, vec3(1.0), min(1.0, fl * 0.55));
       vA = smoothstep(aDelay, aDelay + 0.08, uIntro) * dimF * (hov > 1.0 ? 1.0 : mix(aDens, 1.0, uFocus * aLit));
       vA = max(vA, min(1.0, fl) * smoothstep(0.9, 1.0, uIntro)) * bk;
+      vA = min(1.0, vA * (1.0 + 0.7 * uLoud));
     }`,
   fragmentShader: `
     varying vec3 vCol; varying float vA;
@@ -804,6 +806,53 @@ try {
 boot(100, 'core online');
 setTimeout(() => { $('boot').style.opacity = 0; setTimeout(() => $('boot').remove(), 1300); }, 350);
 const clock = new THREE.Clock(); let intro0 = null, lastPick = 0;
+
+// 🎶 HIS BRAIN VIBES TO THE PARTY MUSIC (Myra 2026-11-23). While a Listening Party song plays, Lang writes the
+// song's bass / mid / highs (20 per second, 0-255, hex) and its kicks to lp_music_<bot>.json with the epoch its
+// start was. Numbers only. This plays them back in time with the song: each kick sends a shockwave out from
+// the core, the bass swells the memories, the volume brightens them and speeds the spin, the highs sparkle.
+const MUSIC_URL = '/static/lp_music_' + encodeURIComponent(BOT) + '.json';
+const AV_LAG = 0.35;   // Discord's voice reaches people's ears a little after the bot sends it
+let music = null, mLo = 0, mMid = 0, mHi = 0;
+const unhex = h => { const a = new Uint8Array(h.length >> 1); for (let i = 0; i < a.length; i++) a[i] = parseInt(h.substr(i * 2, 2), 16); return a; };
+const songPos = () => music.state === 'playing' ? Date.now() / 1000 - music.t0 - AV_LAG : music.pos;
+function getMusic() {
+  return fetch(MUSIC_URL, {cache: 'no-cache'}).then(r => r.ok ? r.json() : null).then(M => {
+    if (!M || M.v !== 1 || M.state === 'off' || !M.lo) { music = null; return; }
+    const fresh = !music || music.loRaw !== M.lo;
+    if (!fresh && music.state === M.state && music.t0 === M.t0 && music.pos === M.pos) return;
+    music = {state: M.state, t0: M.t0, pos: M.pos, fps: M.fps || 20, off: M.off || 0, dur: M.dur || 0, loRaw: M.lo,
+             lo: fresh ? unhex(M.lo) : music.lo, mid: fresh ? unhex(M.mid) : music.mid, hi: fresh ? unhex(M.hi) : music.hi,
+             beats: M.beats || [], bi: 0};
+    const p = songPos();
+    if (p > music.dur + 2) { music = null; return; }   // left over from a song that already ended
+    while (music.bi < music.beats.length && music.beats[music.bi] < p) music.bi++;
+    if (fresh && music.state === 'playing') feed(Date.now() / 1000, 'feeling the music', ACT.party ? ACT.party[2] : '#ff9df0');
+  }).catch(() => {});
+}
+(function musicLoop() { getMusic().finally(() => setTimeout(musicLoop, music ? 3000 : 12000)); })();
+function musicTick(dt) {
+  let lo = 0, mid = 0, hi = 0;
+  if (music && music.state === 'playing') {
+    const p = songPos();
+    if (p > music.dur + 2) music = null;
+    else if (p >= 0) {
+      const i = Math.floor((p - music.off) * music.fps);
+      if (i >= 0 && i < music.lo.length) { lo = music.lo[i] / 255; mid = music.mid[i] / 255; hi = music.hi[i] / 255; }
+      let kicked = false;
+      while (music.bi < music.beats.length && music.beats[music.bi] <= p) { if (p - music.beats[music.bi] < 0.2) kicked = true; music.bi++; }
+      if (kicked) { U.uShockP.value.set(0, 0, 0); U.uShockT.value = U.uTime.value; }
+    }
+  }
+  const ease = (cur, tgt, up, down) => cur + (tgt - cur) * Math.min(1, dt * (tgt > cur ? up : down));
+  mLo = ease(mLo, lo, 28, 5); mMid = ease(mMid, mid, 16, 4); mHi = ease(mHi, hi, 30, 8);
+  U.uBass.value = mLo * mLo;
+  U.uLoud.value = (mLo + mMid + mHi) / 3;
+  bloom.strength += 0.7 * mMid;
+  controls.autoRotateSpeed *= 1 + 1.2 * mMid;
+  holo.scale.setScalar(1 + 0.07 * mLo);
+  if (mHi > 0.4 && Math.random() < dt * 45 * (mHi - 0.4)) flash(Math.floor(Math.random() * mem.length), U.uTime.value, 0.35 + 0.6 * mHi);
+}
 const pad = v => String(v).padStart(2, '0');
 function frame(now) {
   requestAnimationFrame(frame);
@@ -820,6 +869,7 @@ function frame(now) {
   r3.material.color.copy(C_VIO).lerp(C_RED, mood.s * 0.85);
   for (const o of grid.children) o.material.color.copy(C_CYAN).lerp(C_RED, mood.s * 0.75);
   controls.autoRotateSpeed = 0.42 * (1 - 0.35 * Math.max(0, mood.inh) + 0.35 * Math.max(0, -mood.inh)) * (1 + 0.6 * mood.s);
+  musicTick(dt);
   if (geomDirty) { for (const a of Object.values(ng.attributes)) a.needsUpdate = true; for (const a of Object.values(lg.attributes)) a.needsUpdate = true; }
   else {
     if (nDirty) { ng.attributes.aFlash.needsUpdate = true; ng.attributes.aAmp.needsUpdate = true; }
