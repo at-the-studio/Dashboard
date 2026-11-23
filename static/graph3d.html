@@ -113,6 +113,9 @@
   .ebox .ev{text-align:right;font-size:17px;margin-bottom:4px}
   body.embed #clock{font-family:Orbitron,sans-serif;font-size:30px;font-weight:900;color:#0a1450;-webkit-text-stroke:1.2px #e8f0ff;text-shadow:none;text-align:center}
   body.embed #date{font-size:14px;text-align:center;margin-top:2px}
+  #lpTimer{display:none;margin:6px 0 4px;color:#ff9df0;text-shadow:0 0 8px rgba(255,79,216,.6);letter-spacing:.12em}
+  #lpTimer b{font-family:Orbitron,sans-serif;font-weight:700;color:#ffe3fb}
+  body.embed #lpTimer{text-align:center;font-size:14px}
   body.embed #key{display:flex;flex-direction:column;gap:5px;margin:0;font-size:15px}
   body.embed #key i{width:11px;height:11px;margin-right:9px}
   body.embed #feed{font-family:'Share Tech Mono',monospace;font-size:15px;min-height:70px;margin:0;letter-spacing:.04em}
@@ -132,7 +135,7 @@
 <div id="tl" class="hud"><div class="t" id="title">LANG // MEMORY CORE</div>
   <div class="sub noembed">neural cartography &middot; <b>&#9679; live</b></div>
   <div id="key"><span><i style="background:#ffffff"></i>minor</span><span><i style="background:#2f7bff"></i>important</span><span><i style="background:#ffd36b"></i>most important</span></div></div>
-<div id="tr" class="hud"><div class="t" id="clock">--:--:--</div><div id="date"></div><div class="noembed">bearing <span id="bearing" style="color:var(--ink)">000.0&deg;</span></div><div id="layoutAge" class="noembed"></div></div>
+<div id="tr" class="hud"><div class="t" id="clock">--:--:--</div><div id="date"></div><div id="lpTimer"></div><div class="noembed">bearing <span id="bearing" style="color:var(--ink)">000.0&deg;</span></div><div id="layoutAge" class="noembed"></div></div>
 <div id="bl" class="hud">
   <div>memories <span class="v" id="sMem">0</span></div>
   <div>synaptic links <span class="v" id="sLinks">0</span></div>
@@ -813,11 +816,12 @@ const clock = new THREE.Clock(); let intro0 = null, lastPick = 0;
 // the core, the bass swells the memories, the volume brightens them and speeds the spin, the highs sparkle.
 const MUSIC_URL = '/static/lp_music_' + encodeURIComponent(BOT) + '.json';
 const AV_LAG = 0.35;   // Discord's voice reaches people's ears a little after the bot sends it
-let music = null, mLo = 0, mMid = 0, mHi = 0;
+let music = null, party = null, mLo = 0, mMid = 0, mHi = 0;
 const unhex = h => { const a = new Uint8Array(h.length >> 1); for (let i = 0; i < a.length; i++) a[i] = parseInt(h.substr(i * 2, 2), 16); return a; };
 const songPos = () => music.state === 'playing' ? Date.now() / 1000 - music.t0 - AV_LAG : music.pos;
 function getMusic() {
   return fetch(MUSIC_URL, {cache: 'no-cache'}).then(r => r.ok ? r.json() : null).then(M => {
+    party = M && M.v === 1 && M.party && M.party.start ? M.party : null;   // the party timer (2026-11-23)
     if (!M || M.v !== 1 || M.state === 'off' || !M.lo) { music = null; return; }
     const fresh = !music || music.loRaw !== M.lo;
     if (!fresh && music.state === M.state && music.t0 === M.t0 && music.pos === M.pos) return;
@@ -830,7 +834,22 @@ function getMusic() {
     if (fresh && music.state === 'playing') feed(Date.now() / 1000, 'feeling the music', ACT.party ? ACT.party[2] : '#ff9df0');
   }).catch(() => {});
 }
-(function musicLoop() { getMusic().finally(() => setTimeout(musicLoop, music ? 3000 : 12000)); })();
+(function musicLoop() { getMusic().finally(() => setTimeout(musicLoop, music ? 3000 : party ? 6000 : 12000)); })();
+// LP timer (Myra 2026-11-23: "put a LP timer into his visualizer"): how long the party has run, the time left
+// when it has a set length, and where the song is. Counted locally from the start/end Lang publishes.
+const hms = s => { s = Math.max(0, Math.floor(s)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60;
+  return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
+let lpLast = '';
+function lpTimerTick() {
+  const now = Date.now() / 1000;
+  let txt = '';
+  if (party && now - party.start < 12 * 3600 && !(party.end_at && now > party.end_at + 1800)) {
+    txt = 'listening party <b>' + hms(now - party.start) + '</b>';
+    if (party.end_at && now < party.end_at) txt += ' &middot; ends in <b>' + hms(party.end_at - now) + '</b>';
+    if (music && music.dur) { const p = Math.min(music.dur, Math.max(0, songPos())); txt += '<br>&#9835; <b>' + hms(p) + '</b> / ' + hms(music.dur) + (music.state === 'paused' ? ' &middot; paused' : ''); }
+  }
+  if (txt !== lpLast) { lpLast = txt; const el = $('lpTimer'); el.innerHTML = txt; el.style.display = txt ? 'block' : 'none'; }
+}
 function musicTick(dt) {
   let lo = 0, mid = 0, hi = 0;
   if (music && music.state === 'playing') {
@@ -897,6 +916,7 @@ function frame(now) {
   }
   const d = new Date();
   $('clock').textContent = pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+  lpTimerTick();
   $('date').textContent = d.toLocaleDateString([], {year: 'numeric', month: 'short', day: '2-digit'});
   const az = (Math.atan2(camera.position.x - controls.target.x, camera.position.z - controls.target.z) * 180 / Math.PI + 360) % 360;
   $('bearing').innerHTML = az.toFixed(1).padStart(5, '0') + '&deg;';
