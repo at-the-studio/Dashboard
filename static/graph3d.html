@@ -200,7 +200,7 @@
     <button id="eRecenter" class="ebox" title="fly back to the brain (R)">&#8634; recenter</button>
     <div id="eCtl" class="ebox"><div class="eh">controls:</div>
       <div class="er">click+drag &middot; rotate</div><div class="er">scroll &middot; zoom</div><div class="er">right-click+drag &middot; move</div>
-      <div class="er">space &middot; stop / start spin</div><div class="er">F &middot; fullscreen</div><div class="er">H &middot; hide / show text</div><div class="er">R &middot; recenter</div></div>
+      <div class="er">space &middot; stop / start spin</div><div class="er">F &middot; fullscreen</div><div class="er">H &middot; hide / show text</div><div class="er">R &middot; recenter</div><div class="er">&uarr; / &darr; &middot; spread out / in</div></div>
 </div>
 <div id="trace"></div>
 <button id="back">&#9666; 2D map</button>
@@ -339,6 +339,9 @@ renderer.setSize(VW(), VH());
 renderer.setClearColor(0x000000, 1);   // pure black space (Myra 2026-11-25)
 (EMBED ? $('eView') : document.body).appendChild(renderer.domElement);
 const scene = new THREE.Scene();
+// Spread (Myra 2026-11-25): up/down arrows scale this group, so the memories move apart or together; stars stay put
+const brain = new THREE.Group(); scene.add(brain);
+let spread = 1, spreadT = 1;
 scene.fog = new THREE.FogExp2(0x000000, 0.0021);
 const camera = new THREE.PerspectiveCamera(52, VW() / VH(), 0.5, 6000);
 const HOME = new THREE.Vector3(0, SCENE_R * 0.55, SCENE_R * 2.55).multiplyScalar(FIT > 1 ? 1.5 : 1);
@@ -454,7 +457,7 @@ const nodeMat = new THREE.ShaderMaterial({
       gl_FragColor = vec4(vCol * halo * 0.55 + vCol * core * 0.45, (halo * 0.7 + core) * vA);
     }`
 });
-{ const o = new THREE.Points(ng, nodeMat); o.frustumCulled = false; scene.add(o); }
+{ const o = new THREE.Points(ng, nodeMat); o.frustumCulled = false; brain.add(o); }
 
 const lden = new Float32Array(CAPL * 2);
 const lpos = new Float32Array(CAPL * 6), lcol = new Float32Array(CAPL * 6), ldel = new Float32Array(CAPL * 2),
@@ -495,7 +498,7 @@ const linkMat = new THREE.ShaderMaterial({
     }`,
   fragmentShader: `varying vec3 vCol; varying float vA; void main() { gl_FragColor = vec4(vCol, vA); }`
 });
-{ const o = new THREE.LineSegments(lg, linkMat); o.frustumCulled = false; scene.add(o); }
+{ const o = new THREE.LineSegments(lg, linkMat); o.frustumCulled = false; brain.add(o); }
 
 const strong = links.map((l, j) => [j, (+l.value || 0) * (l.mrole === 'keyword' ? 1.15 : 1)]).sort((a, b) => b[1] - a[1]).slice(0, PULSES);
 const pa = new Float32Array(strong.length * 3), pb = new Float32Array(strong.length * 3), pc = new Float32Array(strong.length * 3),
@@ -528,7 +531,7 @@ const pulseMat = new THREE.ShaderMaterial({
     void main() { float d = length(gl_PointCoord - 0.5) * 2.0; if (d > 1.0) discard;
                   gl_FragColor = vec4(vCol, pow(1.0 - d, 2.5) * vA); }`
 });
-{ const o = new THREE.Points(pg, pulseMat); o.frustumCulled = false; scene.add(o); }
+{ const o = new THREE.Points(pg, pulseMat); o.frustumCulled = false; brain.add(o); }
 
 const BCAP = 3000;
 const ba = new Float32Array(BCAP * 3), bb = new Float32Array(BCAP * 3), bc = new Float32Array(BCAP * 3),
@@ -556,7 +559,7 @@ const burstMat = new THREE.ShaderMaterial({
     void main() { float d = length(gl_PointCoord - 0.5) * 2.0; if (d > 1.0) discard;
                   gl_FragColor = vec4(vCol * (0.6 + 0.8 * pow(1.0 - d, 6.0)), pow(1.0 - d, 2.0) * vA); }`
 });
-{ const o = new THREE.Points(bg, burstMat); o.frustumCulled = false; scene.add(o); }
+{ const o = new THREE.Points(bg, burstMat); o.frustumCulled = false; brain.add(o); }
 
 function cloud(n, rMin, rMax, sz, a, colors, spin) {
   const p = new Float32Array(n * 3), c = new Float32Array(n * 3), s = new Float32Array(n), ph = new Float32Array(n);
@@ -634,7 +637,7 @@ const actMat = new THREE.ShaderMaterial({
     void main() { float d = length(gl_PointCoord - 0.5) * 2.0; if (d > 1.0) discard;
                   gl_FragColor = vec4(vCol * (0.5 + 0.9 * pow(1.0 - d, 5.0)), pow(1.0 - d, 1.8) * vA); }`
 });
-{ const o = new THREE.Points(ag, actMat); o.frustumCulled = false; scene.add(o); }
+{ const o = new THREE.Points(ag, actMat); o.frustumCulled = false; brain.add(o); }
 
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
@@ -677,7 +680,7 @@ function showTrace(i) {
 
 const ray = new THREE.Raycaster(); ray.params.Points.threshold = 1.4;
 const mouse = new THREE.Vector2(9, 9); let hover = -1, focus = -1, lastMove = 0, idleSince = performance.now();
-const nodeObj = scene.children.find(o => o.isPoints && o.material === nodeMat);
+const nodeObj = brain.children.find(o => o.isPoints && o.material === nodeMat);
 addEventListener('pointermove', e => { const r = renderer.domElement.getBoundingClientRect();
   mouse.set((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); lastMove = performance.now(); });
 controls.addEventListener('start', () => { controls.autoRotate = false; });
@@ -698,7 +701,7 @@ function setFocus(i) {
   links.forEach((l, j) => { const v = (idx.get(l.from) === i || idx.get(l.to) === i) ? 1 : 0; llit[j * 2] = v; llit[j * 2 + 1] = v; });
   lg.attributes.aLit.needsUpdate = true;
   U.uFocus.value = 1; showTrace(i);
-  flyToward(new THREE.Vector3(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]), 34);
+  flyToward(new THREE.Vector3(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]).multiplyScalar(spread), 34);
 }
 let downAt = null;
 renderer.domElement.addEventListener('pointerdown', e => { downAt = [e.clientX, e.clientY]; });
@@ -718,6 +721,8 @@ addEventListener('keydown', e => {
   else if (e.key === 'f' || e.key === 'F') { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {}); }
   else if (e.key === 'Escape') setFocus(-1);
   else if (e.key === 'r' || e.key === 'R') recenter();
+  else if (e.key === 'ArrowUp') { spreadT = Math.min(6, spreadT * 1.2); e.preventDefault(); }
+  else if (e.key === 'ArrowDown') { spreadT = Math.max(0.3, spreadT / 1.2); e.preventDefault(); }
 });
 addEventListener('resize', () => {
   camera.aspect = VW() / VH(); camera.updateProjectionMatrix();
@@ -1000,6 +1005,7 @@ function frame(now) {
   holo.rotation.y += dt * 0.05; r1.rotation.z += dt * 0.03; r2.rotation.y -= dt * 0.07; grid.rotation.y -= dt * 0.012;
   stars.rotation.y += dt * stars.userData.spin; haze.rotation.y += dt * haze.userData.spin;
   if (!paused && !controls.autoRotate && focus < 0 && now - idleSince > 6000) controls.autoRotate = true;
+  if (Math.abs(spreadT - spread) > 1e-4) { spread += (spreadT - spread) * Math.min(1, dt * 4); brain.scale.setScalar(spread); }   // ease to the new spread
   if (flyT < 1) {
     flyT = Math.min(1, flyT + dt / 1.4); const e = 1 - Math.pow(1 - flyT, 3);
     controls.target.lerpVectors(flyFrom, flyTo, e); camera.position.lerpVectors(camFrom, camTo, e);
