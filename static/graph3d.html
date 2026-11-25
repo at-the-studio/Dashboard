@@ -92,40 +92,73 @@
   @media (max-width:700px){#tl .t{font-size:15px}#br,#reticle{display:none}#trace{left:16px;right:16px;width:auto;top:auto;bottom:90px;transform:none}
     #live{width:180px}.sb i{width:70px}}
   @media (max-height:460px){#legend,#reticle,#br{display:none}#live{bottom:12px}#feed{min-height:0}}
-  #eTitle,#eCol,#eCtl{display:none}
-  body.embed #eCtl{display:block;position:fixed;bottom:18px;left:18px;z-index:6;pointer-events:none}
+  #eTitle,#eCtl{display:none}
+  /* 2026-11-25 Myra's mockup: green page frame, every box in one left column, the brain in its own framed box */
+  #eLeft,#eView{display:none}
+  body.embed{background:linear-gradient(160deg,#6b7a90,#4f5d72 55%,#3a4557)}   /* grey-blue (Myra: green was too bright) */
+  body.embed #eLeft{display:flex;flex-direction:column;gap:8px;position:fixed;top:12px;bottom:12px;left:12px;width:360px;z-index:6;pointer-events:none}
+  body.embed #eView{display:block;position:fixed;top:12px;bottom:12px;left:384px;right:12px;border:2px solid #0b2a10;
+        box-shadow:0 0 0 2px #c9ffb8,0 0 18px rgba(0,0,0,.45);overflow:hidden;background:#000}
+  body.embed #fx,body.embed #sweep{display:none}
+  body.embed #reticle{position:absolute;z-index:3}   /* centered in the brain box, not the window */
+  body.embed #eView .vfx{position:absolute;inset:0;pointer-events:none;z-index:2;
+        background:radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.72) 100%)}
+  body.embed #eAct{flex:1 1 auto;min-height:96px;overflow:hidden}
+  body.embed #eLeft > :not(#eAct){flex:0 0 auto}
+  #eBottom{display:flex;gap:8px}
+  /* controls: one long strip along the bottom of the brain box */
+  body.embed #eView #eCtl{position:absolute;left:10px;right:10px;bottom:10px;z-index:4;pointer-events:none;padding:6px 12px;background:rgba(28,74,20,.6);
+        display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 18px}
+  body.embed #eView #eCtl .eh{font-size:12px;margin:0}
+  body.embed #eView #eCtl .er{font-size:12px;line-height:1.3}
+  body.nohud #eView #eCtl{opacity:0}
+  body.embed #eLeft .ebox{padding:7px 10px}
+  body.embed .ebox{background:rgba(28,74,20,.92);border:2px solid #0b2a10;box-shadow:0 0 0 1px #c9ffb8;color:#eaffde;backdrop-filter:none}
+  body.embed .ebox:not(#eTitle) .eh{color:#ffffff;-webkit-text-stroke:0;font-size:17px;font-weight:700;margin-bottom:4px}
+  body.embed .ebox .row{display:flex;justify-content:space-between;font-size:13px;line-height:1.5}
+  body.embed .ebox .row .v{color:#d6ff9a;font-size:13px}
+  body.embed #eCtl .er{font-family:'Share Tech Mono',monospace;font-size:12px;line-height:1.45;letter-spacing:0;white-space:nowrap}
+  body.embed #key{display:grid!important;grid-template-columns:auto auto;column-gap:14px;font-family:'Share Tech Mono',monospace;font-size:12px!important;gap:3px 14px!important;letter-spacing:0}body.embed #key span{line-height:1.25}
+  body.embed #stateBars .sb{flex-direction:row-reverse;justify-content:space-between;font-size:12px;margin-top:5px}
+  body.embed #stateBars .sb i{width:150px;height:9px;background:rgba(255,255,255,.75)}
+  body.embed #eTime{padding:5px 10px;display:flex;flex-wrap:wrap;align-items:baseline;justify-content:center;column-gap:14px}
+  body.embed #eTime #date{margin:0}body.embed #eTime #lpTimer{flex-basis:100%;margin:2px 0 0}
+  body.embed #eLeft{gap:6px}
+  body.embed .ebox .row{line-height:1.3!important}
+  body.embed #stateBars .sb{margin-top:3px!important}
+  body.embed #eAct{flex:1 1 0!important;min-height:150px!important}
+  body.embed #feed div{font-size:12px;line-height:1.45}
   body.nohud #eCtl{opacity:0}
   #eCtl .eh{font-size:18px}#eCtl .er{font-size:13px}
   @media (max-height:640px) and (min-width:701px){body.embed #eCol{gap:8px}.ebox{padding:7px 12px}.ebox .eh{font-size:18px;margin-bottom:3px}
     .ebox .er,.ebox .ev,body.embed #key,body.embed #feed{font-size:13px}.ebox .ev{margin-bottom:1px}body.embed #clock{font-size:24px}
     body.embed #feed{min-height:50px}#eCtl .er{font-size:12px}}
   body.embed #tl,body.embed #tr,body.embed #bl,body.embed #live{display:none!important}
-  body.embed #eTitle{display:block;position:fixed;top:18px;left:18px;z-index:6;pointer-events:none}
-  body.embed #eCol{display:flex;flex-direction:column;gap:12px;position:fixed;top:18px;right:18px;width:270px;z-index:6;pointer-events:none}
-  body.nohud #eTitle,body.nohud #eCol{opacity:0}
+  body.embed #eTitle,body.embed #eCtl{display:block}
+  body.nohud #eLeft{opacity:0}
   .ebox{background:rgba(64,82,150,.55);border:1px solid #7a4dff;box-shadow:0 0 14px rgba(122,77,255,.35);padding:10px 14px;
         backdrop-filter:blur(3px);color:#9dff2e;font-family:Orbitron,sans-serif;text-transform:uppercase;letter-spacing:.06em}
-  #eTitle.ebox{padding:14px 18px}
-  #eTitle .n{font-size:30px;font-weight:700;line-height:1.1}
-  #eTitle .s{font-size:18px;margin-top:4px}
+  #eTitle.ebox{padding:9px 14px}
+  #eTitle .n{font-size:24px;font-weight:700;line-height:1.1}
+  #eTitle .s{font-size:13px;margin-top:2px}
   .ebox .eh{font-size:24px;font-weight:900;color:#0a1450;-webkit-text-stroke:1.2px #e8f0ff;letter-spacing:.08em;margin-bottom:6px}
   .ebox .er{font-size:15px;line-height:1.35}
   .ebox .ev{text-align:right;font-size:17px;margin-bottom:4px}
-  body.embed #clock{font-family:Orbitron,sans-serif;font-size:30px;font-weight:900;color:#0a1450;-webkit-text-stroke:1.2px #e8f0ff;text-shadow:none;text-align:center}
+  body.embed #clock{font-family:Orbitron,sans-serif;font-size:24px;font-weight:900;color:#0a1450;-webkit-text-stroke:1.2px #e8f0ff;text-shadow:none;text-align:center}
   body.embed #date{font-size:14px;text-align:center;margin-top:2px}
   #lpTimer{display:none;margin:6px 0 4px;color:#ff9df0;text-shadow:0 0 8px rgba(255,79,216,.6);letter-spacing:.12em}
   #lpTimer b{font-family:Orbitron,sans-serif;font-weight:700;color:#ffe3fb}
   body.embed #lpTimer{text-align:center;font-size:14px}
   body.embed #key{display:flex;flex-direction:column;gap:5px;margin:0;font-size:15px}
   body.embed #key i{width:11px;height:11px;margin-right:9px}
-  body.embed #feed{font-family:'Share Tech Mono',monospace;font-size:15px;min-height:70px;margin:0;letter-spacing:.04em}
+  body.embed #feed{font-family:'Share Tech Mono',monospace;font-size:13px;min-height:70px;margin:0;letter-spacing:.04em}
   @media (max-width:700px){body.embed #eCol{width:170px;gap:8px}#eTitle .n{font-size:18px}#eTitle .s{font-size:12px}
     .ebox .eh{font-size:15px}.ebox .er,.ebox .ev,body.embed #key,body.embed #feed{font-size:11px}body.embed #clock{font-size:18px}
-    body.embed #eCtl{display:none}}
+    body.embed #eCtl{display:none}body.embed #eLeft{display:none}body.embed #eView{left:8px;top:8px;right:8px;bottom:8px}}
 </style></head><body>
 
 <div id="boot"><div class="t">INITIALIZING MEMORY CORE</div><div class="line"><div id="bootbar"></div></div><div class="msg" id="bootmsg">linking to archive&hellip;</div></div>
-<div id="fx"></div><div id="sweep"></div>
+<div id="fx"></div>
 <div class="corner c1"></div><div class="corner c2"></div><div class="corner c3"></div><div class="corner c4"></div>
 <svg id="reticle" class="hud" viewBox="0 0 150 150"><g fill="none" stroke="#43f3ff" stroke-width="1">
   <circle cx="75" cy="75" r="70" stroke-dasharray="2 9"/><circle cx="75" cy="75" r="56" stroke-opacity=".5"/>
@@ -134,7 +167,7 @@
 
 <div id="tl" class="hud"><div class="t" id="title">LANG // MEMORY CORE</div>
   <div class="sub noembed">neural cartography &middot; <b>&#9679; live</b></div>
-  <div id="key"><span><i style="background:#ffd84a"></i>Minor Event</span><span><i style="background:#2f7bff"></i>General Event</span><span><i style="background:#3dff7a"></i>Major Event</span><span><i style="background:#ffb3e0"></i>Effective Memory</span><span><i style="background:#b77bff"></i>Writing, Research, Music, Art</span><span><i style="background:#ffffff"></i>Ethic, Belief, or Value</span></div></div>
+  <div id="key"><span style="color:#ffd84a"><i style="background:#ffd84a"></i>Minor Event</span><span style="color:#8cbcff"><i style="background:#2f7bff"></i>General Event</span><span style="color:#3dff7a"><i style="background:#3dff7a"></i>Major Event</span><span style="color:#ffb3e0"><i style="background:#ffb3e0"></i>Effective Memory</span><span style="color:#b77bff"><i style="background:#b77bff"></i>Writing, Research, Music, Art</span><span style="color:#ffffff"><i style="background:#ffffff"></i>Ethic, Belief, or Value</span></div></div>
 <div id="tr" class="hud"><div class="t" id="clock">--:--:--</div><div id="date"></div><div id="lpTimer"></div><div class="noembed">bearing <span id="bearing" style="color:var(--ink)">000.0&deg;</span></div><div id="layoutAge" class="noembed"></div></div>
 <div id="bl" class="hud">
   <div>memories <span class="v" id="sMem">0</span></div>
@@ -147,16 +180,22 @@
   <div><b>space</b> pause &middot; <b>h</b> hud &middot; <b>f</b> fullscreen &middot; <b>esc</b> reset</div></div>
 <div id="live" class="hud"><div class="lh">neural activity</div><div id="feed"><div>listening&hellip;</div></div>
   <div class="lh noembed" style="margin-top:10px">state</div><div id="stateBars" class="noembed"></div></div>
-<div id="eTitle" class="ebox"><div class="n" id="eName">LANG MODELLE</div><div class="s">live neural activity</div></div>
-<div id="eCtl" class="ebox"><div class="eh">controls:</div>
-  <div class="er">drag &middot; rotate</div><div class="er">scroll &middot; zoom</div><div class="er">right-drag &middot; move</div>
-  <div class="er">space &middot; stop / start spin</div><div class="er">F &middot; fullscreen</div><div class="er">H &middot; hide / show text</div></div>
-<div id="eCol">
+<div id="eLeft">
+  <div id="eTitle" class="ebox"><div class="n" id="eName">LANG MODELLE</div><div class="s">live neural activity</div></div>
   <div class="ebox" id="eTime"></div>
-  <div class="ebox" id="eStats"><div class="eh">stats:</div><div class="er">live memories</div><div class="ev" id="eMem"></div>
-    <div class="er">synaptic links</div><div class="ev" id="eLinks"></div></div>
-  <div class="ebox" id="eKey"><div class="eh">legend:</div></div>
+  <div class="ebox" id="eStats"><div class="eh">stats:</div>
+    <div class="row"><span>live memories</span><span class="v" id="eMem"></span></div>
+    <div class="row"><span>synaptic links</span><span class="v" id="eLinks"></span></div>
+    <div class="row"><span>clusters</span><span class="v" id="eClus"></span></div>
+    <div class="row"><span>mean salience</span><span class="v" id="eImp"></span></div></div>
+  <div class="ebox" id="eState"><div class="eh">living state:</div></div>
   <div class="ebox" id="eAct"><div class="eh">activity:</div></div>
+  <div class="ebox" id="eKey"><div class="eh">legend:</div></div>
+</div>
+<div id="eView"><div class="vfx"></div>
+    <div id="eCtl" class="ebox"><div class="eh">controls:</div>
+      <div class="er">click+drag &middot; rotate</div><div class="er">scroll &middot; zoom</div><div class="er">right-click+drag &middot; move</div>
+      <div class="er">space &middot; stop / start spin</div><div class="er">F &middot; fullscreen</div><div class="er">H &middot; hide / show text</div></div>
 </div>
 <div id="trace"></div>
 <button id="back">&#9666; 2D map</button>
@@ -177,9 +216,12 @@ if (EMBED) document.body.classList.add('embed');
 if (QS.get('hud') === '0') document.body.classList.add('nohud');
 if (EMBED) {
   $('eName').textContent = BOT === 'lang' ? 'LANG MODELLE' : BOT.toUpperCase();
-  $('eTime').append($('clock'), $('date'));
+  $('eTime').append($('clock'), $('date'), $('lpTimer'));
   $('eMem').append($('sMem')); $('eLinks').append($('sLinks'));
   $('eKey').append($('key')); $('eAct').append($('feed'));
+  $('eClus').append($('sClus')); $('eImp').append($('sImp'));
+  $('stateBars').classList.remove('noembed'); $('eState').append($('stateBars'));
+  $('eView').append($('reticle'));
 }
 
 const ROOM = 320;
@@ -284,12 +326,14 @@ boot(70, 'igniting ' + mem.length.toLocaleString() + ' memory nodes…');
 
 const renderer = new THREE.WebGLRenderer({antialias: true, powerPreference: 'high-performance'});
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.setSize(innerWidth, innerHeight);
-renderer.setClearColor(0x01020a, 1);
-document.body.appendChild(renderer.domElement);
+// Embed: the canvas lives inside the framed #eView box, so every size comes from that box, not the window.
+const VW = () => EMBED ? $('eView').clientWidth : innerWidth, VH = () => EMBED ? $('eView').clientHeight : innerHeight;
+renderer.setSize(VW(), VH());
+renderer.setClearColor(0x000000, 1);   // pure black space (Myra 2026-11-25)
+(EMBED ? $('eView') : document.body).appendChild(renderer.domElement);
 const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(0x01020a, 0.0021);
-const camera = new THREE.PerspectiveCamera(52, innerWidth / innerHeight, 0.5, 6000);
+scene.fog = new THREE.FogExp2(0x000000, 0.0021);
+const camera = new THREE.PerspectiveCamera(52, VW() / VH(), 0.5, 6000);
 const HOME = new THREE.Vector3(0, SCENE_R * 0.55, SCENE_R * 2.55);
 camera.position.copy(HOME);
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -298,7 +342,7 @@ controls.autoRotate = true; controls.autoRotateSpeed = 0.42;
 controls.minDistance = 8; controls.maxDistance = SCENE_R * 7;
 controls.enablePan = false;
 if (EMBED) controls.enablePan = true;
-const U = {uTime: {value: 0}, uIntro: {value: 0}, uScale: {value: innerHeight * 0.5 * renderer.getPixelRatio()},
+const U = {uTime: {value: 0}, uIntro: {value: 0}, uScale: {value: VH() * 0.5 * renderer.getPixelRatio()},
            uHover: {value: -1}, uFocus: {value: 0},
            uWob: {value: 0.35}, uTw: {value: 0}, uPc: {value: 0},
            uShockP: {value: new THREE.Vector3()}, uShockT: {value: -1e4},
@@ -587,7 +631,7 @@ const actMat = new THREE.ShaderMaterial({
 
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.85, 0.6, 0.12);
+const bloom = new UnrealBloomPass(new THREE.Vector2(VW() / 2, VH() / 2), 0.85, 0.6, 0.12);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
@@ -627,7 +671,8 @@ function showTrace(i) {
 const ray = new THREE.Raycaster(); ray.params.Points.threshold = 1.4;
 const mouse = new THREE.Vector2(9, 9); let hover = -1, focus = -1, lastMove = 0, idleSince = performance.now();
 const nodeObj = scene.children.find(o => o.isPoints && o.material === nodeMat);
-addEventListener('pointermove', e => { mouse.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); lastMove = performance.now(); });
+addEventListener('pointermove', e => { const r = renderer.domElement.getBoundingClientRect();
+  mouse.set((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); lastMove = performance.now(); });
 controls.addEventListener('start', () => { controls.autoRotate = false; });
 controls.addEventListener('end', () => { idleSince = performance.now(); });
 const flyFrom = new THREE.Vector3(), flyTo = new THREE.Vector3(), camFrom = new THREE.Vector3(), camTo = new THREE.Vector3();
@@ -662,9 +707,9 @@ addEventListener('keydown', e => {
   else if (e.key === 'Escape') setFocus(-1);
 });
 addEventListener('resize', () => {
-  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
-  U.uScale.value = innerHeight * 0.5 * renderer.getPixelRatio();
+  camera.aspect = VW() / VH(); camera.updateProjectionMatrix();
+  renderer.setSize(VW(), VH()); composer.setSize(VW(), VH());
+  U.uScale.value = VH() * 0.5 * renderer.getPixelRatio();
 });
 
 let nDirty = false, lDirty = false, bDirty = false, geomDirty = false, bi = 0;
@@ -745,8 +790,8 @@ const feedLines = [], p2 = v => String(v).padStart(2, '0');
 function feed(epoch, txt, color) {
   const d = new Date(epoch * 1000);
   feedLines.unshift({txt: `${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())} &middot; ${txt}`, color});
-  feedLines.length = Math.min(feedLines.length, 5);
-  $('feed').innerHTML = feedLines.map((f, k) => `<div style="color:${f.color};opacity:${(1 - k * 0.17).toFixed(2)}">${f.txt}</div>`).join('');
+  feedLines.length = Math.min(feedLines.length, EMBED ? 14 : 5);   // embed: bigger Activity box shows more history (Myra 2026-11-25)
+  $('feed').innerHTML = feedLines.map((f, k) => `<div style="color:${f.color};opacity:${(1 - k * (EMBED ? 0.05 : 0.17)).toFixed(2)}">${f.txt}</div>`).join('');
 }
 const seenEv = new Set();
 let queue = [], firstLive = true, skew = 0;
