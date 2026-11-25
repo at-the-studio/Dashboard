@@ -134,7 +134,7 @@
 
 <div id="tl" class="hud"><div class="t" id="title">LANG // MEMORY CORE</div>
   <div class="sub noembed">neural cartography &middot; <b>&#9679; live</b></div>
-  <div id="key"><span><i style="background:#ffffff"></i>minor</span><span><i style="background:#2f7bff"></i>important</span><span><i style="background:#ffd36b"></i>most important</span></div></div>
+  <div id="key"><span><i style="background:#ffd84a"></i>Minor Event</span><span><i style="background:#2f7bff"></i>General Event</span><span><i style="background:#3dff7a"></i>Major Event</span><span><i style="background:#ffb3e0"></i>Effective Memory</span><span><i style="background:#b77bff"></i>Writing, Research, Music, Art</span><span><i style="background:#ffffff"></i>Ethic, Belief, or Value</span></div></div>
 <div id="tr" class="hud"><div class="t" id="clock">--:--:--</div><div id="date"></div><div id="lpTimer"></div><div class="noembed">bearing <span id="bearing" style="color:var(--ink)">000.0&deg;</span></div><div id="layoutAge" class="noembed"></div></div>
 <div id="bl" class="hud">
   <div>memories <span class="v" id="sMem">0</span></div>
@@ -193,13 +193,18 @@ $('title').textContent = BOT.toUpperCase() + (EMBED ? ' MEMORY' : ' // MEMORY CO
 const boot = (pct, msg) => { $('bootbar').style.width = pct + '%'; if (msg) $('bootmsg').textContent = msg; };
 const fail = msg => { boot(100, msg); $('bootbar').style.background = '#ff3f6c'; };
 
-const NEON = {event: '#43f3ff', emotion: '#ff3fd2', creation: '#ffd24a', reflection: '#9d7bff', insight: '#9d7bff',
+// Myra 2026-11-25 legend: pink = affective (state_event, emotion), purple = writing/research/music/art
+// (journal, creation, weekly_reflection), white = ethic/belief/value. Events get yellow/blue/green by importance (RAMP).
+const NEON = {state_event: '#ffb3e0', emotion: '#ffb3e0', journal: '#b77bff', creation: '#b77bff', weekly_reflection: '#b77bff',
+              belief: '#ffffff', value: '#ffffff', ethic: '#ffffff',
+              event: '#43f3ff', reflection: '#9d7bff', insight: '#9d7bff',
               conversation: '#4dffb5', relationship: '#ff7a59', dream: '#7aa8ff', milestone: '#fff3a8'};
 const SPARE = ['#5cf2c8', '#ff9df0', '#b48cff', '#7cf0ff', '#ffb36b', '#9cff6b'];
 const typeCol = {}; let spare = 0;
-const RAMP = ['#dfe7ef', '#ffffff', '#9cc4ff', '#2f7bff', '#ffd36b'].map(c => new THREE.Color(c));
-const ramp = k => { const x = Math.max(0, Math.min(0.999, k)) * (RAMP.length - 1), i = Math.floor(x);
-                    return RAMP[i].clone().lerp(RAMP[i + 1], x - i); };
+// Stepped, not blended, so each event is clearly one legend color. Salience is discrete (0.2..0.9):
+// <=0.4 minor (yellow), 0.5..0.8 general (blue), >=0.9 major (green). k = (salience - 0.2) / 0.9.
+const RAMP = ['#ffd84a', '#2f7bff', '#3dff7a'].map(c => new THREE.Color(c));
+const ramp = k => RAMP[k < 0.28 ? 0 : k < 0.72 ? 1 : 2].clone();
 const colorFor = t => typeCol[t] || (typeCol[t] = NEON[t] || SPARE[spare++ % SPARE.length]);
 let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
 
@@ -290,9 +295,9 @@ function styleNode(n, i) {
   const t = String(n.node_type || 'memory').toLowerCase();
   const k = impK(n);
   if (t === BULK) tmpC.copy(ramp(k)); else tmpC.set(colorFor(t));
-  tmpC.lerp(WHITE, 0.05 + 0.25 * k * k);
+  tmpC.lerp(WHITE, 0.03 + 0.08 * k * k);   // was 0.05+0.25k^2: washed green toward the white ethic/belief color
   col[i * 3] = tmpC.r; col[i * 3 + 1] = tmpC.g; col[i * 3 + 2] = tmpC.b;
-  size[i] = 1.1 + 4.6 * Math.pow(k, 1.3) + Math.min(1.2, 0.18 * Math.log2(1 + nbrs[i].length));
+  size[i] = 1.4 * (1.1 + 4.6 * Math.pow(k, 1.3) + Math.min(1.2, 0.18 * Math.log2(1 + nbrs[i].length)));   // x1.4 (Myra 2026-11-25: bigger nodes)
   phase[i] = rnd() * 6.283;
   delay[i] = (1 - k) * 0.55 + rnd() * 0.25;
   aidx[i] = i;
