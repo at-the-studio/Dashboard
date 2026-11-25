@@ -31,6 +31,12 @@ NODE_BIN = '/home/lang/.nvm/versions/node/v20.19.3/bin/node'   # cron has no nvm
 FA2_SCRIPT = os.path.join(HERE, 'layout_fa2', 'layout.js')
 FA2_ITERATIONS = 1500
 D3_SCRIPT = os.path.join(HERE, 'layout_fa2', 'layout_d3.mjs')
+# Per-bot physics overrides on layout_d3.mjs's defaults. Lang 2026-11-25 (Myra: "spread the brain out more...
+# use the space more like real outer space", previewed at ?layout=test and approved): stronger and longer-reaching
+# push, shorter tighter links inside clusters, almost no pull into a ball, so topics form separate clumps.
+D3_TUNE_BY_BOT = {'lang': {'charge': 45, 'chargeImp': 220, 'reach2': 2500, 'reach3': 3500,
+                           'radial2': 0.001, 'radial3': 0.0015, 'linkBase': 12, 'linkStretch': 70}}
+_BOT = None   # set by build(): which bot's tuning _d3_layout uses
 D3_TICKS = 400
 
 
@@ -72,7 +78,7 @@ def _d3_layout(g, imp, init=None, dims=(2, 3)):
                            'init': ({str(k): [p[0], p[1]] for k, p in init.items()} if init else None)}, f)
             r = subprocess.run([NODE_BIN, D3_SCRIPT, src, dst, str(D3_TICKS)],
                                capture_output=True, text=True, timeout=1800,
-                               env=dict(os.environ, D3_OPTS=json.dumps({'dims': list(dims)})))
+                               env=dict(os.environ, D3_OPTS=json.dumps({**D3_TUNE_BY_BOT.get(_BOT, {}), **json.loads(os.environ.get('D3_TUNE') or '{}'), 'dims': list(dims)})))   # D3_TUNE: test-render knob overrides
             if r.returncode != 0:
                 print(f"[GRAPH LAYOUT] d3 failed ({r.returncode}): {r.stderr.strip()[-300:]}")
                 return None, None
@@ -168,7 +174,7 @@ def _load(bot):
     return ids, imp, types, keep
 
 
-def write_embed(bot, ids, imp, types, keep, pos3, generated):
+def write_embed(bot, ids, imp, types, keep, pos3, generated, path=None):
     """static/graph_embed_<bot>.json: the PUBLIC data for the Hologram embed (2026-11-13, Myra wanted a live view
     she can post places). /static/ is served without the dashboard login, so this holds structure only:
     memory ids, types, importance, 3D positions and links. No content, no names, no people hubs.
@@ -187,7 +193,7 @@ def write_embed(bot, ids, imp, types, keep, pos3, generated):
     for s, t, w, kw in keep:
         if s in ix and t in ix and s != t:
             l.extend((ix[s], ix[t], int(round(max(0.05, min(1.0, w)) * 100)), 1 if kw else 0))
-    path = os.path.join(HERE, 'static', f'graph_embed_{bot}.json')
+    path = path or os.path.join(HERE, 'static', f'graph_embed_{bot}.json')
     with open(path + '.tmp', 'w') as f:
         json.dump({'generated': generated, 'bot': bot, 'ids': ids, 'types': tnames,
                    't': [tix[types.get(n, 'memory')] for n in ids], 'imp': [imp.get(n, 0.5) for n in ids],
@@ -197,6 +203,8 @@ def write_embed(bot, ids, imp, types, keep, pos3, generated):
 
 
 def build(bot):
+    global _BOT
+    _BOT = bot
     ids, imp, types, keep = _load(bot)
     g = nx.Graph()
     g.add_nodes_from(ids)
@@ -232,6 +240,8 @@ def build(bot):
     print(f"[GRAPH LAYOUT] {bot}: {len(ids)} memories, {len(keep)} links laid out in {time.time() - t0:.0f}s -> {path}")
     if not os.environ.get('GRAPH_LAYOUT_OUT'):   # test runs write elsewhere; leave the public embed alone
         write_embed(bot, ids, imp, types, keep, out3, generated)
+    elif os.environ.get('GRAPH_EMBED_OUT'):       # test run with its own embed file, for a preview link
+        write_embed(bot, ids, imp, types, keep, out3, generated, path=os.environ['GRAPH_EMBED_OUT'])
 
 
 def embed_only(bot):

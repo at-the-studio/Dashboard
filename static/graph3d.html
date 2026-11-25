@@ -100,7 +100,7 @@
   body.embed #eView{display:block;position:fixed;top:12px;bottom:12px;left:384px;right:12px;border:2px solid #0b2a10;
         box-shadow:0 0 0 2px #c9ffb8,0 0 18px rgba(0,0,0,.45);overflow:hidden;background:#000}
   body.embed #fx,body.embed #sweep{display:none}
-  body.embed #reticle{position:absolute;z-index:3}   /* centered in the brain box, not the window */
+  body.embed #reticle{position:absolute;z-index:3;width:90px;height:90px;margin:-45px 0 0 -45px}   /* centered in the brain box; 150 -> 90px (Myra 2026-11-25) */
   body.embed #eView .vfx{position:absolute;inset:0;pointer-events:none;z-index:2;
         background:radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.72) 100%)}
   body.embed #eAct{flex:1 1 auto;min-height:96px;overflow:hidden}
@@ -262,7 +262,8 @@ try {
   boot(10, 'fetching memory archive…');
   const lv = getLive();
   if (EMBED) {
-    const r = await fetch('/static/graph_embed_' + encodeURIComponent(BOT) + '.json', {cache: 'no-cache'});
+    // ?layout=test previews a test physics run (graph_embed_<bot>_test.json) before it replaces the real one
+    const r = await fetch('/static/graph_embed_' + encodeURIComponent(BOT) + (QS.get('layout') === 'test' ? '_test' : '') + '.json', {cache: 'no-cache'});
     if (!r.ok) { fail('no embed data yet: it is written by the nightly run'); throw 0; }
     const e = await r.json(), pos3 = {}, imp = {};
     data = {nodes: e.ids.map((id, i) => { pos3[id] = [e.p[i * 3], e.p[i * 3 + 1], e.p[i * 3 + 2]]; imp[id] = e.imp[i];
@@ -293,7 +294,8 @@ let cx = 0, cy = 0, cz = 0;
 mem.forEach(n => { const p = P3[n.id]; cx += p[0]; cy += p[1]; cz += p[2]; });
 cx /= mem.length; cy /= mem.length; cz /= mem.length;
 const rads = mem.map(n => { const p = P3[n.id]; return Math.hypot(p[0] - cx, p[1] - cy, p[2] - cz); }).sort((a, b) => a - b);
-const K = SCENE_R / (rads[Math.floor(rads.length * 0.98)] || 1);
+const FIT = (BOT === 'lang' || QS.get('layout') === 'test') ? 2.25 : 1;   // Lang's brain drawn 2.25x wider in the star field (Myra 2026-11-25, approved from the test preview)
+const K = SCENE_R * FIT / (rads[Math.floor(rads.length * 0.98)] || 1);
 const pos = new Float32Array(CAP * 3);
 mem.forEach((n, i) => { const p = P3[n.id]; pos[i * 3] = (p[0] - cx) * K; pos[i * 3 + 1] = (p[2] - cz) * K; pos[i * 3 + 2] = (p[1] - cy) * K; });
 const impK = n => { const v = IMP[n.id]; return v == null ? 0.35 : Math.max(0, Math.min(1, (v - 0.2) / 0.9)); };
@@ -339,7 +341,7 @@ renderer.setClearColor(0x000000, 1);   // pure black space (Myra 2026-11-25)
 const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(0x000000, 0.0021);
 const camera = new THREE.PerspectiveCamera(52, VW() / VH(), 0.5, 6000);
-const HOME = new THREE.Vector3(0, SCENE_R * 0.55, SCENE_R * 2.55);
+const HOME = new THREE.Vector3(0, SCENE_R * 0.55, SCENE_R * 2.55).multiplyScalar(FIT > 1 ? 1.5 : 1);
 camera.position.copy(HOME);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true; controls.dampingFactor = 0.06;
@@ -589,7 +591,7 @@ function ring(r, segs, color, opacity, dash) {
 const r1 = ring(SCENE_R * 1.32, 256, 0x43f3ff, 0.55);
 const r2 = ring(SCENE_R * 1.42, 256, 0xff3fd2, 0.35); r2.rotation.x = -0.52; r2.rotation.z = 0.4;   // pink ring: no longer shown (Myra 2026-11-25)
 const r3 = ring(SCENE_R * 1.18, 128, 0x9d7bff, 0.3); r3.rotation.z = 1.1;   // purple ring: no longer shown (Myra 2026-11-25)
-const grid = new THREE.Group(); grid.position.y = -SCENE_R * 1.25; scene.add(grid);
+const grid = new THREE.Group(); grid.position.y = -SCENE_R * 1.25 * FIT; scene.add(grid);
 for (let i = 1; i <= 6; i++) grid.add(ring(SCENE_R * 0.32 * i, 160, 0x43f3ff, 0.16 - i * 0.017));
 for (let i = 0; i < 24; i++) {
   const a = i / 24 * 6.283, g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(Math.cos(a) * SCENE_R * 0.3, 0, Math.sin(a) * SCENE_R * 0.3),
