@@ -100,7 +100,8 @@
   body.embed #eView{display:block;position:fixed;top:12px;bottom:12px;left:384px;right:12px;border:2px solid #0b2a10;
         box-shadow:0 0 0 2px #c9ffb8,0 0 18px rgba(0,0,0,.45);overflow:hidden;background:#000}
   body.embed #fx,body.embed #sweep{display:none}
-  body.embed #reticle{position:absolute;z-index:3;width:90px;height:90px;margin:-45px 0 0 -45px}   /* centered in the brain box; 150 -> 90px (Myra 2026-11-25) */
+  body.embed #reticle{position:absolute;z-index:3;width:26px;height:26px;margin:-13px 0 0 -13px;opacity:.6}   /* small crosshair in the brain box center (Myra 2026-11-25: "like a dot") */
+  .xh{display:none}body.embed .xh{display:inline}body.embed .rbig,body.embed #retspin{display:none}
   body.embed #eView .vfx{position:absolute;inset:0;pointer-events:none;z-index:2;
         background:radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.72) 100%)}
   body.embed #eAct{flex:1 1 auto;min-height:96px;overflow:hidden}
@@ -165,8 +166,9 @@
 <div id="fx"></div>
 <div class="corner c1"></div><div class="corner c2"></div><div class="corner c3"></div><div class="corner c4"></div>
 <svg id="reticle" class="hud" viewBox="0 0 150 150"><g fill="none" stroke="#43f3ff" stroke-width="1">
-  <circle cx="75" cy="75" r="70" stroke-dasharray="2 9"/><circle cx="75" cy="75" r="56" stroke-opacity=".5"/>
-  <path d="M75 0v14M75 136v14M0 75h14M136 75h14"/>
+  <circle class="rbig" cx="75" cy="75" r="70" stroke-dasharray="2 9"/><circle class="rbig" cx="75" cy="75" r="56" stroke-opacity=".5"/>
+  <path class="rbig" d="M75 0v14M75 136v14M0 75h14M136 75h14"/>
+  <path class="xh" d="M75 30v30M75 90v30M30 75h30M90 75h30" stroke-width="9"/><circle class="xh" cx="75" cy="75" r="7" fill="#43f3ff" stroke="none"/>
   <g id="retspin"><path d="M75 19a56 56 0 0 1 48 27" stroke-width="2.5"/><path d="M75 131a56 56 0 0 1-48-27" stroke-width="2.5"/></g></g></svg>
 
 <div id="tl" class="hud"><div class="t" id="title">LANG // MEMORY CORE</div>
