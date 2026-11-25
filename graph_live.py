@@ -78,7 +78,7 @@ MAX_BORN = 200
 NEAREST = 3
 # Same list as Lang/activity_pulse.py KINDS. The page draws one labelled node per kind around the core.
 ACT_KINDS = ('web', 'moltbook', 'p2pclaw', 'research', 'making', 'own', 'self_note',
-             'dreaming', 'voice', 'party', 'hearing', 'sight')
+             'dreaming', 'voice', 'party', 'hearing', 'sight', 'restart')   # restart: feed line only (2026-11-25)
 MAX_ACTS = 200
 
 

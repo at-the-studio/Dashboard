@@ -746,6 +746,9 @@ function ingest(L) {
     evs.push({t, kind: 'core', col});
   }
   for (const [t, k] of L.acts || []) {
+    // A restart (Myra 2026-11-25: "if he restarts show it in that feed") is a feed line and a pulse from the
+    // core, not a node on the ring.
+    if (k === 'restart') { if (!seenEv.has('a' + t + k)) { seenEv.add('a' + t + k); evs.push({t, kind: 'restart'}); } continue; }
     if (!ACT[k] || seenEv.has('a' + t + k)) continue;
     seenEv.add('a' + t + k);
     evs.push({t, kind: 'act', k});
@@ -776,6 +779,7 @@ function playAct(e) {
 function play(e) {
   const t = U.uTime.value;
   if (e.kind === 'act') { playAct(e); return; }
+  if (e.kind === 'restart') { U.uShockP.value.set(0, 0, 0); U.uShockT.value = t; feed(e.t, 'restarted &middot; back online', '#ffffff'); return; }
   if (e.kind === 'core') {
     U.uShockP.value.set(0, 0, 0); U.uShockT.value = t;
     const r = $('reticle'), cls = e.col ? 'pulseUser' : 'pulse';
