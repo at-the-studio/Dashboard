@@ -875,6 +875,13 @@ function playAct(e) {
     r.classList.remove('pulse', 'pulseMyra', 'pulseUser'); void r.getBoundingClientRect(); r.classList.add('pulseUser');
   }, 1500);
   feed(e.t, A[1], A[2]);
+  // Hearing an audio file (Myra 2026-11-25): a big pulse, not just the small dot. Three waves roll out from the
+  // core and the whole brain swells and brightens for ~3 s (musicTick reads hearAt). One-off: the file goes to the
+  // model to describe, it isn't played out loud, so there is no song timeline to keep time with.
+  if (e.k === 'hearing') {
+    hearAt = performance.now() / 1000 + 1.5;
+    for (const d of [2100, 2700]) setTimeout(() => { U.uShockP.value.set(0, 0, 0); U.uShockT.value = U.uTime.value; }, d);
+  }
 }
 function play(e) {
   const t = U.uTime.value;
@@ -920,7 +927,7 @@ const clock = new THREE.Clock(); let intro0 = null, lastPick = 0;
 // the core, the bass swells the memories, the volume brightens them and speeds the spin, the highs sparkle.
 const MUSIC_URL = '/static/lp_music_' + encodeURIComponent(BOT) + '.json';
 const AV_LAG = 0.35;   // Discord's voice reaches people's ears a little after the bot sends it
-let music = null, party = null, mLo = 0, mMid = 0, mHi = 0;
+let music = null, party = null, mLo = 0, mMid = 0, mHi = 0, hearAt = -1e4;
 const unhex = h => { const a = new Uint8Array(h.length >> 1); for (let i = 0; i < a.length; i++) a[i] = parseInt(h.substr(i * 2, 2), 16); return a; };
 const songPos = () => music.state === 'playing' ? Date.now() / 1000 - music.t0 - AV_LAG : music.pos;
 function getMusic() {
@@ -967,6 +974,8 @@ function musicTick(dt) {
       if (kicked) { U.uShockP.value.set(0, 0, 0); U.uShockT.value = U.uTime.value; }
     }
   }
+  const hs = performance.now() / 1000 - hearAt;   // hearing swell, 0 .. 3 s
+  if (hs >= 0 && hs < 3) { const v = Math.sin(Math.PI * hs / 3); lo = Math.max(lo, 0.85 * v); mid = Math.max(mid, 0.45 * v); }
   const ease = (cur, tgt, up, down) => cur + (tgt - cur) * Math.min(1, dt * (tgt > cur ? up : down));
   mLo = ease(mLo, lo, 28, 5); mMid = ease(mMid, mid, 16, 4); mHi = ease(mHi, hi, 30, 8);
   U.uBass.value = mLo * mLo;
