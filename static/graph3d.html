@@ -257,6 +257,26 @@ raw.forEach((l, i) => { if (l.mrole !== 'keyword') { (simBy[l.from] = simBy[l.fr
 const keepSim = new Set();
 Object.values(simBy).forEach(ix => ix.sort((a, b) => (+raw[b].value || 0) - (+raw[a].value || 0)).slice(0, TOP_SIM).forEach(i => keepSim.add(i)));
 const links = raw.filter((l, i) => l.mrole === 'keyword' || keepSim.has(i));
+
+// 2026-11-14 (Bobby): Sydney-only, visual-only brightness rescale for SEMANTIC edges.
+// setLink() below renders each link's brightness straight off l.value clamped into
+// [0.15, 1]. Sydney's SEM_THR is a tight 0.90 floor (had to be -- looser values were
+// measured to gate nothing at all on her corpus, see backfill_memory_edges.py), so every
+// surviving semantic edge sits bunched at 0.90-0.98 and renders at nearly the same
+// near-max brightness -- uniform haze instead of visible strong/weak texture. Lang's
+// semantic edges already span a wide natural range (percentile-ported threshold, not a
+// noise-floor one) and render fine as-is, so this only touches Sydney and only the
+// semantic (non-keyword) edges -- keyword edges' weights are already spread out on both
+// bots and are left untouched. Does not change which edges exist or any threshold --
+// purely remaps displayed brightness within the semantic edges' own real min/max.
+// 2026-11-25 Myra: "yes turn it on for Lang" -- now runs on both bots.
+if (BOT === 'sydney' || BOT === 'lang') {
+  const semVals = links.filter(l => l.mrole !== 'keyword').map(l => +l.value || 0);
+  if (semVals.length > 1) {
+    const semMin = Math.min(...semVals), semSpan = Math.max(...semVals) - semMin;
+    if (semSpan > 1e-6) links.forEach(l => { if (l.mrole !== 'keyword') l.value = (+l.value - semMin) / semSpan; });
+  }
+}
 const nbrs = mem.map(() => []), nodeLinks = mem.map(() => []);
 links.forEach((l, j) => { const a = idx.get(l.from), b = idx.get(l.to); nbrs[a].push(b); nbrs[b].push(a); nodeLinks[a].push(j); nodeLinks[b].push(j); });
 const CAPL = links.length + ROOM * 3;
@@ -370,7 +390,17 @@ const nodeMat = new THREE.ShaderMaterial({
       if (d > 1.0) discard;
       float halo = pow(1.0 - d, 2.2);
       float core = pow(1.0 - d, 9.0);
-      gl_FragColor = vec4(vCol * halo * 0.55 + vec3(1.0) * core * 0.45, (halo * 0.7 + core) * vA);
+      // 2026-11-14 (Bobby): was vec3(1.0) * core * 0.45 -- every point's hot center got
+      // blended 45% toward pure white UNCONDITIONALLY, regardless of importance. Combined
+      // with additive blending across a dense cluster of overlapping points, that white-hot
+      // core swamped whatever tint the importance ramp gave vCol -- so re-keying the ramp
+      // (RAMP, above) changed the outer halo color but the actual visible brightness barely
+      // moved, since the core dominates at typical zoom. Tinting the core with the node's
+      // own vCol instead keeps the same hot-center glow shape, but now a low-importance
+      // node's core stays dim like its halo instead of auto-blowing-out to white, so
+      // brightness actually tracks importance (styleNode already lerps vCol itself toward
+      // white as k grows, so higher-importance nodes still end up brighter here too).
+      gl_FragColor = vec4(vCol * halo * 0.55 + vCol * core * 0.45, (halo * 0.7 + core) * vA);
     }`
 });
 { const o = new THREE.Points(ng, nodeMat); o.frustumCulled = false; scene.add(o); }
@@ -508,8 +538,8 @@ function ring(r, segs, color, opacity, dash) {
   const l = new THREE.Line(g, m); if (dash) l.computeLineDistances(); return l;
 }
 const r1 = ring(SCENE_R * 1.32, 256, 0x43f3ff, 0.55);
-const r2 = ring(SCENE_R * 1.42, 256, 0xff3fd2, 0.35); r2.rotation.x = -0.52; r2.rotation.z = 0.4; holo.add(r2);
-const r3 = ring(SCENE_R * 1.18, 128, 0x9d7bff, 0.3); r3.rotation.z = 1.1; holo.add(r3);
+const r2 = ring(SCENE_R * 1.42, 256, 0xff3fd2, 0.35); r2.rotation.x = -0.52; r2.rotation.z = 0.4;   // pink ring: no longer shown (Myra 2026-11-25)
+const r3 = ring(SCENE_R * 1.18, 128, 0x9d7bff, 0.3); r3.rotation.z = 1.1;   // purple ring: no longer shown (Myra 2026-11-25)
 const grid = new THREE.Group(); grid.position.y = -SCENE_R * 1.25; scene.add(grid);
 for (let i = 1; i <= 6; i++) grid.add(ring(SCENE_R * 0.32 * i, 160, 0x43f3ff, 0.16 - i * 0.017));
 for (let i = 0; i < 24; i++) {
