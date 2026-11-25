@@ -112,6 +112,9 @@
   body.embed #eView #eCtl .eh{font-size:12px;margin:0}
   body.embed #eView #eCtl .er{font-size:12px;line-height:1.3}
   body.nohud #eView #eCtl{opacity:0}
+  #eRecenter{display:none}
+  body.embed #eRecenter{display:block;position:absolute;top:10px;right:10px;z-index:5;cursor:pointer;font-size:13px;padding:6px 12px;pointer-events:auto}
+  body.embed #eRecenter:hover{background:rgba(48,110,36,.95)}
   body.embed #eLeft .ebox{padding:7px 10px}
   body.embed .ebox{background:rgba(28,74,20,.92);border:2px solid #0b2a10;box-shadow:0 0 0 1px #c9ffb8;color:#eaffde;backdrop-filter:none}
   body.embed .ebox:not(#eTitle) .eh{color:#ffffff;-webkit-text-stroke:0;font-size:17px;font-weight:700;margin-bottom:4px}
@@ -194,9 +197,10 @@
   <div class="ebox" id="eKey"><div class="eh">legend:</div></div>
 </div>
 <div id="eView"><div class="vfx"></div>
+    <button id="eRecenter" class="ebox" title="fly back to the brain (R)">&#8634; recenter</button>
     <div id="eCtl" class="ebox"><div class="eh">controls:</div>
       <div class="er">click+drag &middot; rotate</div><div class="er">scroll &middot; zoom</div><div class="er">right-click+drag &middot; move</div>
-      <div class="er">space &middot; stop / start spin</div><div class="er">F &middot; fullscreen</div><div class="er">H &middot; hide / show text</div></div>
+      <div class="er">space &middot; stop / start spin</div><div class="er">F &middot; fullscreen</div><div class="er">H &middot; hide / show text</div><div class="er">R &middot; recenter</div></div>
 </div>
 <div id="trace"></div>
 <button id="back">&#9666; 2D map</button>
@@ -701,11 +705,12 @@ renderer.domElement.addEventListener('pointerup', e => {
   setFocus(hover >= 0 ? hover : -1);
 });
 let paused = false;
+$('eRecenter').onclick = () => setFocus(-1);   // fly back to the brain from anywhere (Myra 2026-11-25: "i almost got lost")
 addEventListener('keydown', e => {
   if (e.key === ' ') { paused = !paused; controls.autoRotate = !paused; e.preventDefault(); }
   else if (e.key === 'h' || e.key === 'H') { document.body.classList.toggle('nohud'); dispatchEvent(new Event('resize')); }   // re-fit canvas to the resized box
   else if (e.key === 'f' || e.key === 'F') { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {}); }
-  else if (e.key === 'Escape') setFocus(-1);
+  else if (e.key === 'Escape' || e.key === 'r' || e.key === 'R') setFocus(-1);
 });
 addEventListener('resize', () => {
   camera.aspect = VW() / VH(); camera.updateProjectionMatrix();
