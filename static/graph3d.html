@@ -346,7 +346,7 @@ camera.position.copy(HOME);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true; controls.dampingFactor = 0.06;
 controls.autoRotate = true; controls.autoRotateSpeed = 0.42;
-controls.minDistance = 8; controls.maxDistance = SCENE_R * 7;
+controls.minDistance = 8; controls.maxDistance = SCENE_R * 20;   // was 7x; Myra 2026-11-25: scroll further out, past the star shell
 controls.enablePan = false;
 if (EMBED) controls.enablePan = true;
 const U = {uTime: {value: 0}, uIntro: {value: 0}, uScale: {value: VH() * 0.5 * renderer.getPixelRatio()},
