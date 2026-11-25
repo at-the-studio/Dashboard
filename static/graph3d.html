@@ -705,12 +705,17 @@ renderer.domElement.addEventListener('pointerup', e => {
   setFocus(hover >= 0 ? hover : -1);
 });
 let paused = false;
-$('eRecenter').onclick = () => setFocus(-1);   // fly back to the brain from anywhere (Myra 2026-11-25: "i almost got lost")
+// Recenter (Myra 2026-11-25): stay where the camera is, same distance, just turn to face the brain's center again.
+function recenter() {
+  flyFrom.copy(controls.target); flyTo.set(0, 0, 0); camFrom.copy(camera.position); camTo.copy(camera.position); flyT = 0;
+}
+$('eRecenter').onclick = recenter;
 addEventListener('keydown', e => {
   if (e.key === ' ') { paused = !paused; controls.autoRotate = !paused; e.preventDefault(); }
   else if (e.key === 'h' || e.key === 'H') { document.body.classList.toggle('nohud'); dispatchEvent(new Event('resize')); }   // re-fit canvas to the resized box
   else if (e.key === 'f' || e.key === 'F') { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {}); }
-  else if (e.key === 'Escape' || e.key === 'r' || e.key === 'R') setFocus(-1);
+  else if (e.key === 'Escape') setFocus(-1);
+  else if (e.key === 'r' || e.key === 'R') recenter();
 });
 addEventListener('resize', () => {
   camera.aspect = VW() / VH(); camera.updateProjectionMatrix();
