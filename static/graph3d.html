@@ -136,6 +136,7 @@
   body.embed #tl,body.embed #tr,body.embed #bl,body.embed #live{display:none!important}
   body.embed #eTitle,body.embed #eCtl{display:block}
   body.nohud #eLeft{opacity:0}
+  body.embed.nohud #eLeft{display:none}body.embed.nohud #eView{left:12px}   /* H: brain box takes the whole page */
   .ebox{background:rgba(64,82,150,.55);border:1px solid #7a4dff;box-shadow:0 0 14px rgba(122,77,255,.35);padding:10px 14px;
         backdrop-filter:blur(3px);color:#9dff2e;font-family:Orbitron,sans-serif;text-transform:uppercase;letter-spacing:.06em}
   #eTitle.ebox{padding:9px 14px}
@@ -702,7 +703,7 @@ renderer.domElement.addEventListener('pointerup', e => {
 let paused = false;
 addEventListener('keydown', e => {
   if (e.key === ' ') { paused = !paused; controls.autoRotate = !paused; e.preventDefault(); }
-  else if (e.key === 'h' || e.key === 'H') document.body.classList.toggle('nohud');
+  else if (e.key === 'h' || e.key === 'H') { document.body.classList.toggle('nohud'); dispatchEvent(new Event('resize')); }   // re-fit canvas to the resized box
   else if (e.key === 'f' || e.key === 'F') { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {}); }
   else if (e.key === 'Escape') setFocus(-1);
 });
