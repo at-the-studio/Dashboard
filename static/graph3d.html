@@ -875,13 +875,10 @@ function playAct(e) {
     r.classList.remove('pulse', 'pulseMyra', 'pulseUser'); void r.getBoundingClientRect(); r.classList.add('pulseUser');
   }, 1500);
   feed(e.t, A[1], A[2]);
-  // Hearing an audio file (Myra 2026-11-25): a big pulse, not just the small dot. Three waves roll out from the
-  // core and the whole brain swells and brightens for ~3 s (musicTick reads hearAt). One-off: the file goes to the
-  // model to describe, it isn't played out loud, so there is no song timeline to keep time with.
-  if (e.k === 'hearing') {
-    hearAt = performance.now() / 1000 + 1.5;
-    for (const d of [2100, 2700]) setTimeout(() => { U.uShockP.value.set(0, 0, 0); U.uShockT.value = U.uTime.value; }, d);
-  }
+  // Hearing an audio file (Myra 2026-11-25: "it doesnt have to match music"): ~20 s of a pretend song in musicTick,
+  // a 120 bpm beat with a wave on each kick and the brain swelling with it. The file goes to the model to describe,
+  // it isn't played out loud, so there's no real timeline to follow.
+  if (e.k === 'hearing') hearAt = performance.now() / 1000 + 1.5;   // musicTick plays the pretend song from here
 }
 function play(e) {
   const t = U.uTime.value;
@@ -927,7 +924,7 @@ const clock = new THREE.Clock(); let intro0 = null, lastPick = 0;
 // the core, the bass swells the memories, the volume brightens them and speeds the spin, the highs sparkle.
 const MUSIC_URL = '/static/lp_music_' + encodeURIComponent(BOT) + '.json';
 const AV_LAG = 0.35;   // Discord's voice reaches people's ears a little after the bot sends it
-let music = null, party = null, mLo = 0, mMid = 0, mHi = 0, hearAt = -1e4;
+let music = null, party = null, mLo = 0, mMid = 0, mHi = 0, hearAt = -1e4, hearBeat = -1;
 const unhex = h => { const a = new Uint8Array(h.length >> 1); for (let i = 0; i < a.length; i++) a[i] = parseInt(h.substr(i * 2, 2), 16); return a; };
 const songPos = () => music.state === 'playing' ? Date.now() / 1000 - music.t0 - AV_LAG : music.pos;
 function getMusic() {
@@ -974,8 +971,15 @@ function musicTick(dt) {
       if (kicked) { U.uShockP.value.set(0, 0, 0); U.uShockT.value = U.uTime.value; }
     }
   }
-  const hs = performance.now() / 1000 - hearAt;   // hearing swell, 0 .. 3 s
-  if (hs >= 0 && hs < 3) { const v = Math.sin(Math.PI * hs / 3); lo = Math.max(lo, 0.85 * v); mid = Math.max(mid, 0.45 * v); }
+  const hs = performance.now() / 1000 - hearAt, HEAR_S = 20, BEAT = 0.5;   // pretend song: 20 s at 120 bpm
+  if (hs >= 0 && hs < HEAR_S && !(music && music.state === 'playing')) {
+    const env = Math.min(1, hs / 1.5, (HEAR_S - hs) / 3), ph = (hs % BEAT) / BEAT;   // fade in 1.5 s, out 3 s
+    lo = Math.max(lo, env * (0.25 + 0.7 * Math.exp(-ph * 5)));                       // kick, then decay
+    mid = Math.max(mid, env * (0.3 + 0.2 * Math.sin(hs * 2.1)));
+    hi = Math.max(hi, env * 0.4 * (Math.floor(hs / BEAT) % 2 ? Math.exp(-ph * 8) : 0));   // off-beat sparkle
+    const k = Math.floor(hs / BEAT);
+    if (k !== hearBeat) { hearBeat = k; U.uShockP.value.set(0, 0, 0); U.uShockT.value = U.uTime.value; }
+  }
   const ease = (cur, tgt, up, down) => cur + (tgt - cur) * Math.min(1, dt * (tgt > cur ? up : down));
   mLo = ease(mLo, lo, 28, 5); mMid = ease(mMid, mid, 16, 4); mHi = ease(mHi, hi, 30, 8);
   U.uBass.value = mLo * mLo;
