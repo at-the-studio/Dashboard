@@ -643,8 +643,8 @@ const actMat = new THREE.ShaderMaterial({
 
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(VW() / 2, VH() / 2), 0.85, 0.6, 0.22);   // threshold 0.12->0.22: faint dots no longer bloom into squares
-composer.addPass(bloom);
+const bloom = new UnrealBloomPass(new THREE.Vector2(VW() / 2, VH() / 2), 0.85, 0.25, 0.3);   // radius 0.6->0.25, threshold 0.12->0.3: the wide low-res blur layers drew blocky squares around single dots (2026-11-26)
+if (QS.get('nobloom') !== '1') composer.addPass(bloom);   // ?nobloom=1: debug view without glow
 composer.addPass(new OutputPass());
 
 const imps = mem.map(impK);
