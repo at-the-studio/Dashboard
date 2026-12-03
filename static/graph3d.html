@@ -24,6 +24,11 @@
   .hud{position:fixed;z-index:6;pointer-events:none;text-transform:uppercase;letter-spacing:.14em;font-size:11px;color:var(--dim);
        transition:opacity .5s}
   body.nohud .hud{opacity:0}
+  #lookToast{position:fixed;z-index:7;top:18%;left:50%;transform:translateX(-50%);pointer-events:none;opacity:0;transition:opacity .4s;
+             font-family:Orbitron,sans-serif;font-size:20px;font-weight:900;letter-spacing:.3em;text-transform:uppercase;color:var(--cyan);
+             text-shadow:0 0 14px rgba(67,243,255,.75);white-space:nowrap}
+  #lookToast small{display:block;margin-top:6px;font-size:10px;letter-spacing:.2em;opacity:.7;text-align:center}
+  #lookToast.on{opacity:1}
   .t{font-family:Orbitron,sans-serif;color:var(--cyan);text-shadow:0 0 12px rgba(67,243,255,.65)}
   #tl{top:22px;left:26px}
   #tl .t{font-size:22px;font-weight:900;letter-spacing:.22em}
@@ -358,7 +363,10 @@ const U = {uTime: {value: 0}, uIntro: {value: 0}, uScale: {value: VH() * 0.5 * r
            uHover: {value: -1}, uFocus: {value: 0},
            uWob: {value: 0.35}, uTw: {value: 0}, uPc: {value: 0},
            uShockP: {value: new THREE.Vector3()}, uShockT: {value: -1e4},
-           uBass: {value: 0}, uLoud: {value: 0}};   // party music (2026-11-23), 0 when nothing plays
+           uBass: {value: 0}, uLoud: {value: 0},   // party music (2026-11-23), 0 when nothing plays
+           // music looks (2026-12-03): these defaults ARE the original look; musicTick moves them only while music plays
+           uShockK: {value: 0.9}, uShockW: {value: 6.0}, uShockV: {value: 42.0}, uBassK: {value: 0.4},
+           uTint: {value: new THREE.Vector3(1, 1, 1)}, uTintK: {value: 0}};
 
 const col = new Float32Array(CAP * 3), size = new Float32Array(CAP), phase = new Float32Array(CAP),
       delay = new Float32Array(CAP), aidx = new Float32Array(CAP), lit = new Float32Array(CAP).fill(1);
@@ -417,6 +425,7 @@ const nodeMat = new THREE.ShaderMaterial({
   uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   vertexShader: INTRO_GLSL + `
     uniform float uTime, uScale, uHover, uFocus, uWob, uTw, uShockT, uBass, uLoud; uniform vec3 uShockP;
+    uniform float uShockK, uShockW, uShockV, uBassK, uTintK; uniform vec3 uTint;
     attribute vec3 aColor; attribute float aSize, aPhase, aDelay, aIdx, aLit, aDens, aFlash, aAmp, aBorn;
     varying vec3 vCol; varying float vA;
     void main() {
@@ -425,16 +434,16 @@ const nodeMat = new THREE.ShaderMaterial({
       float fl = uTime >= aFlash ? aAmp * exp(-(uTime - aFlash) * 1.1) : 0.0;
       float bk = 1.0;
       if (aBorn > -1000.0) { float ba = uTime - aBorn; bk = smoothstep(0.0, 1.2, ba); fl = max(fl, ba >= 0.0 ? 1.3 * exp(-ba * 0.55) : 0.0); }
-      float sa = uTime - uShockT, sd = (distance(position, uShockP) - sa * 42.0) / 6.0;
-      fl += sa > 0.0 ? 0.9 * exp(-sd * sd) * exp(-sa * 0.35) : 0.0;
+      float sa = uTime - uShockT, sd = (distance(position, uShockP) - sa * uShockV) / uShockW;
+      fl += sa > 0.0 ? uShockK * exp(-sd * sd) * exp(-sa * 0.35) : 0.0;
       fl = min(fl, 1.8);
       vec4 mv = modelViewMatrix * vec4(p, 1.0);
       float tw = 0.82 + 0.18 * sin(uTw * 2.1 + aPhase * 3.0);
       float hov = abs(aIdx - uHover) < 0.5 ? 2.6 : 1.0;
       float dimF = mix(1.0, mix(0.12, 1.0, aLit), uFocus);
-      gl_PointSize = aSize * tw * hov * uScale / -mv.z * mix(0.6, 1.0, dimF) * mix(0.55, 1.0, sqrt(aDens)) * (1.0 + 1.6 * fl) * bk * (1.0 + 0.4 * uBass);
+      gl_PointSize = aSize * tw * hov * uScale / -mv.z * mix(0.6, 1.0, dimF) * mix(0.55, 1.0, sqrt(aDens)) * (1.0 + 1.6 * fl) * bk * (1.0 + uBassK * uBass);
       gl_Position = projectionMatrix * mv;
-      vCol = hov > 1.0 ? vec3(1.0) : mix(aColor, vec3(1.0), min(1.0, fl * 0.55));
+      vCol = hov > 1.0 ? vec3(1.0) : mix(mix(aColor, uTint, uTintK), vec3(1.0), min(1.0, fl * 0.55));
       vA = smoothstep(aDelay, aDelay + 0.08, uIntro) * dimF * (hov > 1.0 ? 1.0 : mix(aDens, 1.0, uFocus * aLit));
       vA = max(vA, min(1.0, fl) * smoothstep(0.9, 1.0, uIntro)) * bk;
       vA = min(1.0, vA * (1.0 + 0.7 * uLoud));
@@ -725,6 +734,8 @@ addEventListener('keydown', e => {
   else if (e.key === 'r' || e.key === 'R') recenter();
   else if (e.key === 'ArrowUp') { spreadT = Math.min(6, spreadT * 1.2); e.preventDefault(); }
   else if (e.key === 'ArrowDown') { spreadT = Math.max(0.3, spreadT / 1.2); e.preventDefault(); }
+  else if (e.key === 'ArrowRight') { setLook(look + 1); e.preventDefault(); }
+  else if (e.key === 'ArrowLeft') { setLook(look - 1); e.preventDefault(); }
 });
 addEventListener('resize', () => {
   camera.aspect = VW() / VH(); camera.updateProjectionMatrix();
@@ -958,8 +969,36 @@ function lpTimerTick() {
   }
   if (txt !== lpLast) { lpLast = txt; const el = $('lpTimer'); el.innerHTML = txt; el.style.display = txt ? 'block' : 'none'; }
 }
+// 🎛 MUSIC LOOKS (Myra 2026-12-03: "could you make the way that it looks different ... or maybe have a few options?
+// like the left and right arrow"). ← / → switch how the brain moves to the music; the name shows for a moment and
+// this browser remembers it (?look=storm in the URL picks one too, for a capture page). Pulse is the original look.
+// Without music every look is identical: the extras scale with how loud the song is.
+const LOOKS = [
+  {name: 'Pulse', hint: 'the core throbs, the cloud swells'},
+  {name: 'Shockwave', hint: 'every kick rings out through his memories'},
+  {name: 'Spectrum', hint: 'bass red · mids green · highs blue'},
+  {name: 'Storm', hint: 'highs crackle, kicks jolt the spin'},
+];
+const LOOK_KEY = 'lpLook_' + BOT;
+let look = 0, jolt = 0, lookToastT = 0;
+{
+  let want = (QS.get('look') || '').toLowerCase();
+  if (!want) { try { want = (localStorage.getItem(LOOK_KEY) || '').toLowerCase(); } catch (e) {} }
+  const i = LOOKS.findIndex(L => L.name.toLowerCase() === want);
+  if (i >= 0) look = i;
+}
+const lookToast = document.createElement('div'); lookToast.id = 'lookToast'; document.body.appendChild(lookToast);
+function setLook(i) {
+  look = (i + LOOKS.length) % LOOKS.length;
+  try { localStorage.setItem(LOOK_KEY, LOOKS[look].name.toLowerCase()); } catch (e) {}
+  lookToast.textContent = LOOKS[look].name;
+  const sm = document.createElement('small'); sm.textContent = (look + 1) + '/' + LOOKS.length + ' · ' + LOOKS[look].hint;
+  lookToast.appendChild(sm);
+  lookToast.classList.add('on'); clearTimeout(lookToastT);
+  lookToastT = setTimeout(() => lookToast.classList.remove('on'), 1800);
+}
 function musicTick(dt) {
-  let lo = 0, mid = 0, hi = 0;
+  let lo = 0, mid = 0, hi = 0, kickNow = false;
   if (music && music.state === 'playing') {
     const p = songPos();
     if (p > music.dur + 2) music = null;
@@ -968,7 +1007,7 @@ function musicTick(dt) {
       if (i >= 0 && i < music.lo.length) { lo = music.lo[i] / 255; mid = music.mid[i] / 255; hi = music.hi[i] / 255; }
       let kicked = false;
       while (music.bi < music.beats.length && music.beats[music.bi] <= p) { if (p - music.beats[music.bi] < 0.2) kicked = true; music.bi++; }
-      if (kicked) { U.uShockP.value.set(0, 0, 0); U.uShockT.value = U.uTime.value; }
+      if (kicked) { U.uShockP.value.set(0, 0, 0); U.uShockT.value = U.uTime.value; kickNow = true; }
     }
   }
   const hs = performance.now() / 1000 - hearAt, HEAR_S = 20, BEAT = 0.5;   // pretend song: 20 s at 120 bpm
@@ -978,7 +1017,7 @@ function musicTick(dt) {
     mid = Math.max(mid, env * (0.3 + 0.2 * Math.sin(hs * 2.1)));
     hi = Math.max(hi, env * 0.4 * (Math.floor(hs / BEAT) % 2 ? Math.exp(-ph * 8) : 0));   // off-beat sparkle
     const k = Math.floor(hs / BEAT);
-    if (k !== hearBeat) { hearBeat = k; U.uShockP.value.set(0, 0, 0); U.uShockT.value = U.uTime.value; }
+    if (k !== hearBeat) { hearBeat = k; U.uShockP.value.set(0, 0, 0); U.uShockT.value = U.uTime.value; kickNow = true; }
   }
   const ease = (cur, tgt, up, down) => cur + (tgt - cur) * Math.min(1, dt * (tgt > cur ? up : down));
   mLo = ease(mLo, lo, 28, 5); mMid = ease(mMid, mid, 16, 4); mHi = ease(mHi, hi, 30, 8);
@@ -987,7 +1026,26 @@ function musicTick(dt) {
   bloom.strength += 0.7 * mMid;
   controls.autoRotateSpeed *= 1 + 1.2 * mMid;
   holo.scale.setScalar(1 + 0.07 * mLo);
-  if (mHi > 0.4 && Math.random() < dt * 45 * (mHi - 0.4)) flash(Math.floor(Math.random() * mem.length), U.uTime.value, 0.35 + 0.6 * mHi);
+  // the chosen look, on top of the shared base above. `on` is 0 with no music, so the extras vanish.
+  const on = Math.min(1, (mLo + mMid + mHi) * 2), L = LOOKS[look].name;
+  U.uShockK.value = 0.9; U.uShockW.value = 6.0; U.uShockV.value = 42.0; U.uBassK.value = 0.4; U.uTintK.value = 0;
+  if (L === 'Shockwave') {
+    U.uShockK.value = 0.9 + 1.4 * on; U.uShockW.value = 6.0 + 9.0 * on; U.uShockV.value = 42.0 - 12.0 * on;   // big, wide, slower rings
+    U.uBassK.value = 0.4 + 0.5 * on;
+  } else if (L === 'Spectrum') {
+    const m = Math.max(mLo, mMid, mHi, 1e-3);
+    U.uTint.value.set(mLo / m, mMid / m, mHi / m);     // whichever band is loudest owns the colour
+    U.uTintK.value = 0.8 * Math.min(1, (mLo + mMid + mHi) * 1.5);
+  } else if (L === 'Storm') {
+    if (kickNow) jolt = 1;
+    jolt *= Math.exp(-dt * 3.5);
+    controls.autoRotateSpeed *= 1 + 5 * jolt * on;
+    bloom.strength += 0.5 * mHi;
+    U.uShockK.value = 0.9 + 0.5 * on; U.uShockV.value = 42.0 + 30.0 * on;     // fast, sharp cracks
+    if (mHi > 0.12 && mem.length && Math.random() < dt * 160 * (mHi - 0.12))
+      for (let n = 0; n < 3; n++) flash(Math.floor(Math.random() * mem.length), U.uTime.value, 0.5 + 0.7 * mHi);
+  }
+  if (L !== 'Storm' && mHi > 0.4 && Math.random() < dt * 45 * (mHi - 0.4)) flash(Math.floor(Math.random() * mem.length), U.uTime.value, 0.35 + 0.6 * mHi);
 }
 const pad = v => String(v).padStart(2, '0');
 function frame(now) {
