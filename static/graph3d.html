@@ -158,6 +158,8 @@
   body.embed #date{font-size:14px;text-align:center;margin-top:2px}
   #lpTimer{display:none;margin:6px 0 4px;color:#ff9df0;text-shadow:0 0 8px rgba(255,79,216,.6);letter-spacing:.12em}
   #lpTimer b{font-family:Orbitron,sans-serif;font-weight:700;color:#ffe3fb}
+  #lpTimer .lpSong{display:inline-block;max-width:min(340px,80vw);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom;letter-spacing:.04em}
+  #lpTimer .lpSong b{font-family:inherit}
   body.embed #lpTimer{text-align:center;font-size:14px}
   body.embed #key{display:flex;flex-direction:column;gap:5px;margin:0;font-size:15px}
   body.embed #key i{width:11px;height:11px;margin-right:9px}
@@ -946,7 +948,7 @@ function getMusic() {
     if (!fresh && music.state === M.state && music.t0 === M.t0 && music.pos === M.pos) return;
     music = {state: M.state, t0: M.t0, pos: M.pos, fps: M.fps || 20, off: M.off || 0, dur: M.dur || 0, loRaw: M.lo,
              lo: fresh ? unhex(M.lo) : music.lo, mid: fresh ? unhex(M.mid) : music.mid, hi: fresh ? unhex(M.hi) : music.hi,
-             beats: M.beats || [], bi: 0};
+             beats: M.beats || [], bi: 0, song: M.song || null};
     const p = songPos();
     if (p > music.dur + 2) { music = null; return; }   // left over from a song that already ended
     while (music.bi < music.beats.length && music.beats[music.bi] < p) music.bi++;
@@ -965,6 +967,10 @@ function lpTimerTick() {
   if (party && now - party.start < 12 * 3600 && !(party.end_at && now > party.end_at + 1800)) {
     txt = 'listening party <b>' + hms(now - party.start) + '</b>';
     if (party.end_at && now < party.end_at) txt += ' &middot; ends in <b>' + hms(party.end_at - now) + '</b>';
+    if (music && music.song) {   // the song's name under the timer (Myra 2026-12-03, title and artist)
+      const sg = music.song, t = esc(sg.title || ''), a = esc(sg.artist || '');
+      if (t || a) txt += '<br><span class="lpSong">' + (t ? '<b>' + t + '</b>' : '') + (t && a ? ' &middot; ' : '') + a + '</span>';
+    }
     if (music && music.dur) { const p = Math.min(music.dur, Math.max(0, songPos())); txt += '<br>&#9835; <b>' + hms(p) + '</b> / ' + hms(music.dur) + (music.state === 'paused' ? ' &middot; paused' : ''); }
   }
   if (txt !== lpLast) { lpLast = txt; const el = $('lpTimer'); el.innerHTML = txt; el.style.display = txt ? 'block' : 'none'; }
