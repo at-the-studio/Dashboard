@@ -13,6 +13,13 @@
   .topbar h1 { color: #c084fc; font-size: 1.4rem; letter-spacing: 1px; white-space: nowrap; }
   .topbar-btns { margin-left: auto; display: flex; gap: 8px; }
 
+  /* Brain bar (2026-12-12, Myra: "I NEED BUTTONS FOR ALL OF THEM ON THE DASH"): one button per brain view, Lang + Sydney */
+  .brain-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; flex-shrink: 0; font-size: 0.8rem; }
+  .brain-bar .bb-name { color: #c084fc; font-weight: 600; margin-left: 10px; }
+  .brain-bar .bb-name:first-child { margin-left: 0; }
+  .brain-bar a { background: #3b1d6e; color: #fff; padding: 4px 11px; border-radius: 5px; text-decoration: none; }
+  .brain-bar a:hover { background: #6d28d9; }
+
   /* Status controls */
   .status-bar { display: flex; align-items: center; gap: 8px; margin-left: 16px; }
   .status-input { background: #0f172a; color: #e2e8f0; border: 1px solid #2d2d5e; border-radius: 5px; padding: 5px 10px; font-size: 0.78rem; width: 220px; }
@@ -158,6 +165,19 @@
     <button class="btn-all btn-start" onclick="allAction('start')">Start All</button>
     <button class="btn-all btn-stop" onclick="allAction('stop')">Stop All</button>
   </div>
+</div>
+
+<!-- 🔹---💠---🔹•BRAIN BAR•🔹---💠---🔹 -->
+<!-- All brain views, one click each. Each opens in a new tab. -->
+<div class="brain-bar">
+  <span class="bb-name">Lang:</span>
+  <a href="/graph?bot=lang" target="_blank">🕸️ Graph</a>
+  <a href="/static/graph3d.html?bot=lang" target="_blank">✦ 3D Personal</a>
+  <a href="/static/graph3d.html?embed=1" target="_blank">📡 3D Public</a>
+  <span class="bb-name">Sydney:</span>
+  <a href="/graph?bot=sydney" target="_blank">🕸️ Graph</a>
+  <a href="/static/graph3d.html?bot=sydney" target="_blank">✦ 3D Personal</a>
+  <a href="/static/graph3d.html?embed=1&bot=sydney" target="_blank">📡 3D Public</a>
 </div>
 
 <!-- Tab bar -->
