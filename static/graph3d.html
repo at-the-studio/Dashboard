@@ -738,6 +738,8 @@ addEventListener('keydown', e => {
   else if (e.key === 'ArrowDown') { spreadT = Math.max(0.3, spreadT / 1.2); e.preventDefault(); }
   else if (e.key === 'ArrowRight') { setLook(look + 1); e.preventDefault(); }
   else if (e.key === 'ArrowLeft') { setLook(look - 1); e.preventDefault(); }
+  else if (e.key === '1') setFx(fx - 0.1);   // effects dimmer (music only): 1 down, 2 up
+  else if (e.key === '2') setFx(fx + 0.1);
 });
 addEventListener('resize', () => {
   camera.aspect = VW() / VH(); camera.updateProjectionMatrix();
@@ -984,9 +986,10 @@ const LOOKS = [
   {name: 'Shockwave', hint: 'every kick rings out through his memories'},
   {name: 'Spectrum', hint: 'bass red · mids green · highs blue'},
   {name: 'Storm', hint: 'highs crackle, kicks jolt the spin'},
+  {name: 'Drift', hint: 'kicks push the spin, the light breathes slow'},
 ];
 const LOOK_KEY = 'lpLook_' + BOT;
-let look = 0, jolt = 0, lookToastT = 0;
+let look = 0, jolt = 0, glow = 0, lookToastT = 0;
 {
   let want = (QS.get('look') || '').toLowerCase();
   if (!want) { try { want = (localStorage.getItem(LOOK_KEY) || '').toLowerCase(); } catch (e) {} }
@@ -999,6 +1002,25 @@ function setLook(i) {
   try { localStorage.setItem(LOOK_KEY, LOOKS[look].name.toLowerCase()); } catch (e) {}
   lookToast.textContent = LOOKS[look].name;
   const sm = document.createElement('small'); sm.textContent = (look + 1) + '/' + LOOKS.length + ' · ' + LOOKS[look].hint;
+  lookToast.appendChild(sm);
+  lookToast.classList.add('on'); clearTimeout(lookToastT);
+  lookToastT = setTimeout(() => lookToast.classList.remove('on'), 1800);
+}
+// 🔅 EFFECTS DIMMER (Myra 2026-12-13: "maybe we could also have a dimmer switch or something for controlling effects").
+// 1 and 2 (Myra's pick, the arrows were taken) turn every music effect down or up in 10% steps, 0% = the brain looks like no music is playing.
+// This browser remembers it; ?fx=60 in the URL sets it too. Only music is dimmed: replies, recalls and mood events stay full.
+const FX_KEY = 'lpFx_' + BOT;
+let fx = 1;
+{
+  let want = parseFloat(QS.get('fx'));
+  if (isNaN(want)) { try { want = parseFloat(localStorage.getItem(FX_KEY)); } catch (e) {} }
+  if (!isNaN(want)) fx = Math.min(1, Math.max(0, want > 1 ? want / 100 : want));
+}
+function setFx(v) {
+  fx = Math.round(Math.min(1, Math.max(0, v)) * 10) / 10;
+  try { localStorage.setItem(FX_KEY, String(fx)); } catch (e) {}
+  lookToast.textContent = 'Effects ' + Math.round(fx * 100) + '%';
+  const sm = document.createElement('small'); sm.textContent = '1 dimmer · 2 brighter · music only';
   lookToast.appendChild(sm);
   lookToast.classList.add('on'); clearTimeout(lookToastT);
   lookToastT = setTimeout(() => lookToast.classList.remove('on'), 1800);
@@ -1025,6 +1047,8 @@ function musicTick(dt) {
     const k = Math.floor(hs / BEAT);
     if (k !== hearBeat) { hearBeat = k; U.uShockP.value.set(0, 0, 0); U.uShockT.value = U.uTime.value; kickNow = true; }
   }
+  const heard = (music && music.state === 'playing') || (hs >= 0 && hs < HEAR_S);
+  lo *= fx; mid *= fx; hi *= fx;   // the dimmer: quieter numbers in = smaller effects out, in every look
   const ease = (cur, tgt, up, down) => cur + (tgt - cur) * Math.min(1, dt * (tgt > cur ? up : down));
   mLo = ease(mLo, lo, 28, 5); mMid = ease(mMid, mid, 16, 4); mHi = ease(mHi, hi, 30, 8);
   U.uBass.value = mLo * mLo;
@@ -1050,8 +1074,23 @@ function musicTick(dt) {
     U.uShockK.value = 0.9 + 0.5 * on; U.uShockV.value = 42.0 + 30.0 * on;     // fast, sharp cracks
     if (mHi > 0.12 && mem.length && Math.random() < dt * 160 * (mHi - 0.12))
       for (let n = 0; n < 3; n++) flash(Math.floor(Math.random() * mem.length), U.uTime.value, 0.5 + 0.7 * mHi);
+  } else if (L === 'Drift') {
+    // Myra 2026-12-13: keep Storm's speed changes, lose the flicker ("the light isnt smooth"). Kicks jolt the spin
+    // like Storm, but the light follows a slow (~1 s) average of the whole song instead of the twitchy highs,
+    // the kick rings are faint and wide, and flashes are rare and soft.
+    if (kickNow) jolt = 1;
+    jolt *= Math.exp(-dt * 3.5);
+    controls.autoRotateSpeed *= 1 + 5 * jolt * on;
+    const loud = (mLo + mMid + mHi) / 3;
+    glow += (loud - glow) * Math.min(1, dt * (loud > glow ? 1.2 : 0.8));
+    bloom.strength += 0.9 * glow - 0.7 * mMid;           // swap the shared fast glow for the slow one
+    U.uLoud.value = glow; U.uBass.value = glow * glow;
+    holo.scale.setScalar(1 + 0.07 * glow);
+    U.uShockK.value = 0.35; U.uShockW.value = 12.0; U.uShockV.value = 28.0;
+    if (mem.length && Math.random() < dt * 0.8 * on) flash(Math.floor(Math.random() * mem.length), U.uTime.value, 0.3);
   }
-  if (L !== 'Storm' && mHi > 0.4 && Math.random() < dt * 45 * (mHi - 0.4)) flash(Math.floor(Math.random() * mem.length), U.uTime.value, 0.35 + 0.6 * mHi);
+  if (heard) U.uShockK.value *= fx;   // kick rings follow the dimmer too
+  if (L !== 'Storm' && L !== 'Drift' && mHi > 0.4 && Math.random() < dt * 45 * (mHi - 0.4)) flash(Math.floor(Math.random() * mem.length), U.uTime.value, 0.35 + 0.6 * mHi);
 }
 const pad = v => String(v).padStart(2, '0');
 function frame(now) {
