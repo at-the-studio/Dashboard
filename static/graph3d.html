@@ -1011,7 +1011,7 @@ const LOOKS = [
   {name: 'Drift', hint: 'kicks push the spin, the light breathes slow'},
 ];
 const LOOK_KEY = 'lpLook_' + BOT;
-let look = 0, jolt = 0, glow = 0, lookToastT = 0;
+let look = 0, jolt = 0, glow = 0, spinM = 1, dJolt = 0, dJoltT = 0, lookToastT = 0;
 {
   let want = (QS.get('look') || '').toLowerCase();
   if (!want) { try { want = (localStorage.getItem(LOOK_KEY) || '').toLowerCase(); } catch (e) {} }
@@ -1100,14 +1100,21 @@ function musicTick(dt) {
     // Myra 2026-12-13: keep Storm's speed changes, lose the flicker ("the light isnt smooth"). Kicks jolt the spin
     // like Storm, but the light follows a slow (~1 s) average of the whole song instead of the twitchy highs,
     // the kick rings are faint and wide, and flashes are rare and soft.
-    if (kickNow) jolt = 1;
-    jolt *= Math.exp(-dt * 3.5);
-    controls.autoRotateSpeed *= 1 + 5 * jolt * on;
     // 2026-12-14 (Myra testing it: "the sparkle effect is too much and not enough movement of light otherwise"):
     // no random memory flashes at all now; instead each kick sends a brighter, slower wave of light rolling out
     // through the cloud, and the overall glow follows the song a bit faster and swings wider.
     const loud = (mLo + mMid + mHi) / 3;
     glow += (loud - glow) * Math.min(1, dt * (loud > glow ? 2.5 : 1.2));
+    // 2026-12-14 (Myra: "can you make the way it turns more fluid too"): the kick used to jump the spin to 6x and
+    // snap back in half a second. Now a kick swells in (~0.15 s) instead of jumping, the push is smaller (up to
+    // 3x) and fades over ~1.5 s, the speed follows the slow glow instead of the twitchy mids, and the final
+    // speed is eased on top, so the turn glides.
+    if (kickNow) dJoltT = 1;
+    dJoltT *= Math.exp(-dt * 1.5);
+    dJolt += (dJoltT - dJolt) * Math.min(1, dt * 6);
+    const spinT = (1 + 0.8 * glow) * (1 + 2.0 * dJolt * on);
+    spinM += (spinT - spinM) * Math.min(1, dt * 2.5);
+    controls.autoRotateSpeed *= spinM / (1 + 1.2 * mMid);   // swap the shared mids boost for the eased one
     // 2026-12-14 (Myra, screenshot: "Sparkle is still too much"): the memories themselves were the glare. Big
     // halos from the bass swell + loudness boost + kick rings, and bloom blowing the centre out to white. Drift
     // now keeps the memories calm (no swell, small boost, faint rings, little extra bloom) and puts the music
