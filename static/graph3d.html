@@ -1095,13 +1095,16 @@ function musicTick(dt) {
     // always-on pulses that crawl along his strongest links run faster with the music.
     U.uPc.value += dt * 2.5 * glow;
     if (links.length) {
-      let n = (kickNow ? Math.round(30 * on) : 0) + (Math.random() < dt * 40 * glow ? 1 : 0);
+      // 2026-12-14 (Myra: "the sparkle overpowers the thin lines"): a third as many sparks, and the line each
+      // spark runs along now glows itself, so the light reads as moving through the lines, not dots on top.
+      let n = (kickNow ? Math.round(10 * on) : 0) + (Math.random() < dt * 14 * glow ? 1 : 0);
       while (n-- > 0) {
         const j = Math.floor(Math.random() * links.length), a = idx.get(links[j].from);
         if (a === undefined) continue;
         const c = tmpC.setRGB(col[a * 3], col[a * 3 + 1], col[a * 3 + 2]).lerp(WHITE, 0.5);
         const fwd = Math.random() < 0.5, p0 = lpos.subarray(j * 6, j * 6 + 3), p1 = lpos.subarray(j * 6 + 3, j * 6 + 6);
         burst(fwd ? p0 : p1, fwd ? p1 : p0, U.uTime.value, 0.9 + 0.8 * Math.random(), c);
+        lfl[j * 2] = lfl[j * 2 + 1] = U.uTime.value; lDirty = true;
       }
     }
   }
