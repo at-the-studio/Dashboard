@@ -1147,7 +1147,12 @@ function musicTick(dt) {
         const c = tmpC.setRGB(col[a * 3], col[a * 3 + 1], col[a * 3 + 2]).lerp(WHITE, 0.5);
         // the spark rides the head of a run of light along the line (same start, same length, same easing),
         // instead of the whole line flashing on at once
-        const p0 = lpos.subarray(j * 6, j * 6 + 3), p1 = lpos.subarray(j * 6 + 3, j * 6 + 6);
+        // 2026-12-14 (Myra: "have the lines light move in the same direction all the time"): every run flows
+        // OUTWARD, from the end nearer his core to the end farther away, so the whole brain reads as one current.
+        let p0 = lpos.subarray(j * 6, j * 6 + 3), p1 = lpos.subarray(j * 6 + 3, j * 6 + 6);
+        const out = p0[0] * p0[0] + p0[1] * p0[1] + p0[2] * p0[2] > p1[0] * p1[0] + p1[1] * p1[1] + p1[2] * p1[2];
+        if (out) [p0, p1] = [p1, p0];
+        lend[j * 2] = out ? 1 : 0; lend[j * 2 + 1] = out ? 0 : 1;   // the shader's 0 end = where the light starts
         burst(p0, p1, U.uTime.value, U.uRunDur.value, c);
         lrun[j * 2] = lrun[j * 2 + 1] = U.uTime.value; lDirty = true;
       }
@@ -1176,7 +1181,7 @@ function frame(now) {
   if (geomDirty) { for (const a of Object.values(ng.attributes)) a.needsUpdate = true; for (const a of Object.values(lg.attributes)) a.needsUpdate = true; }
   else {
     if (nDirty) { ng.attributes.aFlash.needsUpdate = true; ng.attributes.aAmp.needsUpdate = true; }
-    if (lDirty) { lg.attributes.aFlash.needsUpdate = true; lg.attributes.aRun.needsUpdate = true; }
+    if (lDirty) { lg.attributes.aFlash.needsUpdate = true; lg.attributes.aRun.needsUpdate = true; lg.attributes.aEndS.needsUpdate = true; }
   }
   if (bDirty) for (const a of Object.values(bg.attributes)) a.needsUpdate = true;
   nDirty = lDirty = bDirty = geomDirty = false;
