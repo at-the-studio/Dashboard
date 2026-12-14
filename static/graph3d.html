@@ -367,7 +367,7 @@ const U = {uTime: {value: 0}, uIntro: {value: 0}, uScale: {value: VH() * 0.5 * r
            uShockP: {value: new THREE.Vector3()}, uShockT: {value: -1e4},
            uBass: {value: 0}, uLoud: {value: 0},   // party music (2026-11-23), 0 when nothing plays
            // music looks (2026-12-03): these defaults ARE the original look; musicTick moves them only while music plays
-           uShockK: {value: 0.9}, uShockW: {value: 6.0}, uShockV: {value: 42.0}, uBassK: {value: 0.4}, uLinkK: {value: 0}, uRunDur: {value: 1.8},
+           uShockK: {value: 0.9}, uShockW: {value: 6.0}, uShockV: {value: 42.0}, uBassK: {value: 0.4}, uLinkK: {value: 0}, uRunDur: {value: 1.8}, uBurstMin: {value: 0},
            uTint: {value: new THREE.Vector3(1, 1, 1)}, uTintK: {value: 0}};
 
 const col = new Float32Array(CAP * 3), size = new Float32Array(CAP), phase = new Float32Array(CAP),
@@ -524,9 +524,11 @@ const linkMat = new THREE.ShaderMaterial({
       float a = vA; vec3 c = vCol;
       if (vK > 0.0 && vK < 1.0) {
         float h = vK * vK * (3.0 - 2.0 * vK), d = vS - h;
-        float band = d < 0.0 ? exp(-d * d / 0.09) : exp(-d * d / 0.006);
+        // 2026-12-14 (Myra: "it's very subtle ... I can only see it when it is very close up"): brighter head,
+        // longer tail, so a run still reads with the whole brain in view (WebGL lines can't get thicker).
+        float band = d < 0.0 ? exp(-d * d / 0.16) : exp(-d * d / 0.008);
         float g = band * sin(vK * 3.14159) * smoothstep(0.9, 1.0, uIntro);
-        a += 0.55 * g; c = mix(c, vec3(1.0), 0.3 * g) * (1.0 + 1.5 * g);
+        a += 1.1 * g; c = mix(c, vec3(1.0), 0.45 * g) * (1.0 + 3.0 * g);
       }
       gl_FragColor = vec4(c, a);
     }`
@@ -578,13 +580,13 @@ bg.setAttribute('aDur', new THREE.BufferAttribute(bdur, 1));
 const burstMat = new THREE.ShaderMaterial({
   uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   vertexShader: `
-    uniform float uTime, uScale; attribute vec3 aEnd, aColor; attribute float aT0, aDur; varying vec3 vCol; varying float vA;
+    uniform float uTime, uScale, uBurstMin; attribute vec3 aEnd, aColor; attribute float aT0, aDur; varying vec3 vCol; varying float vA;
     void main() {
       float k = (uTime - aT0) / aDur;
       if (k < 0.0 || k > 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; vA = 0.0; vCol = vec3(0.0); return; }
       float e = k * k * (3.0 - 2.0 * k);
       vec4 mv = modelViewMatrix * vec4(mix(position, aEnd, e), 1.0);
-      gl_PointSize = 4.4 * uScale / -mv.z;
+      gl_PointSize = max(4.4 * uScale / -mv.z, uBurstMin);   // uBurstMin: Drift keeps its sparks visible when zoomed out (0 = original)
       gl_Position = projectionMatrix * mv;
       vCol = aColor; vA = sin(k * 3.14159);
     }`,
@@ -1078,7 +1080,7 @@ function musicTick(dt) {
   holo.scale.setScalar(1 + 0.07 * mLo);
   // the chosen look, on top of the shared base above. `on` is 0 with no music, so the extras vanish.
   const on = Math.min(1, (mLo + mMid + mHi) * 2), L = LOOKS[look].name;
-  U.uShockK.value = 0.9; U.uShockW.value = 6.0; U.uShockV.value = 42.0; U.uBassK.value = 0.4; U.uTintK.value = 0; U.uLinkK.value = 0;
+  U.uShockK.value = 0.9; U.uShockW.value = 6.0; U.uShockV.value = 42.0; U.uBassK.value = 0.4; U.uTintK.value = 0; U.uLinkK.value = 0; U.uBurstMin.value = 0;
   if (L === 'Shockwave') {
     U.uShockK.value = 0.9 + 1.4 * on; U.uShockW.value = 6.0 + 9.0 * on; U.uShockV.value = 42.0 - 12.0 * on;   // big, wide, slower rings
     U.uBassK.value = 0.4 + 0.5 * on;
@@ -1122,9 +1124,18 @@ function musicTick(dt) {
     if (links.length) {
       // 2026-12-14 (Myra: "the sparkle overpowers the thin lines"): a third as many sparks, and the line each
       // spark runs along now glows itself, so the light reads as moving through the lines, not dots on top.
-      let n = (kickNow ? Math.round(6 * on) : 0) + (Math.random() < dt * 10 * glow ? 1 : 0);
+      // 2026-12-14 (Myra: only visible close up): many more runs at once, each on the longest of 3 random
+      // links (long lines still read when the whole brain is in view), and sparks never shrink below 3 px.
+      U.uBurstMin.value = 3.0;
+      let n = (kickNow ? Math.round(24 * on) : 0) + Math.floor(dt * 45 * glow + Math.random());
       while (n-- > 0) {
-        const j = Math.floor(Math.random() * links.length), a = idx.get(links[j].from);
+        let j = Math.floor(Math.random() * links.length), best = -1;
+        for (let t = 0; t < 3; t++) {
+          const q = t ? Math.floor(Math.random() * links.length) : j, o = q * 6;
+          const L2 = (lpos[o] - lpos[o + 3]) ** 2 + (lpos[o + 1] - lpos[o + 4]) ** 2 + (lpos[o + 2] - lpos[o + 5]) ** 2;
+          if (L2 > best) { best = L2; j = q; }
+        }
+        const a = idx.get(links[j].from);
         if (a === undefined) continue;
         const c = tmpC.setRGB(col[a * 3], col[a * 3 + 1], col[a * 3 + 2]).lerp(WHITE, 0.5);
         // the spark rides the head of a run of light along the line (same start, same length, same easing),
