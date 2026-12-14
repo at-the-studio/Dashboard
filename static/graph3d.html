@@ -1090,6 +1090,20 @@ function musicTick(dt) {
     U.uLoud.value = 1.5 * glow; U.uBass.value = glow * glow;
     holo.scale.setScalar(1 + 0.1 * glow);
     U.uShockK.value = 0.6 + 0.6 * on; U.uShockW.value = 14.0; U.uShockV.value = 22.0;   // soft, wide, slow rolling waves
+    // 2026-12-14 (Myra: "make the light move between the lines more too"): sparks of light travel along the
+    // link lines. Every kick sends a wave of them, a steady trickle follows the song's loudness, and the
+    // always-on pulses that crawl along his strongest links run faster with the music.
+    U.uPc.value += dt * 2.5 * glow;
+    if (links.length) {
+      let n = (kickNow ? Math.round(30 * on) : 0) + (Math.random() < dt * 40 * glow ? 1 : 0);
+      while (n-- > 0) {
+        const j = Math.floor(Math.random() * links.length), a = idx.get(links[j].from);
+        if (a === undefined) continue;
+        const c = tmpC.setRGB(col[a * 3], col[a * 3 + 1], col[a * 3 + 2]).lerp(WHITE, 0.5);
+        const fwd = Math.random() < 0.5, p0 = lpos.subarray(j * 6, j * 6 + 3), p1 = lpos.subarray(j * 6 + 3, j * 6 + 6);
+        burst(fwd ? p0 : p1, fwd ? p1 : p0, U.uTime.value, 0.9 + 0.8 * Math.random(), c);
+      }
+    }
   }
   if (heard) U.uShockK.value *= fx;   // kick rings follow the dimmer too
   if (L !== 'Storm' && L !== 'Drift' && mHi > 0.4 && Math.random() < dt * 45 * (mHi - 0.4)) flash(Math.floor(Math.random() * mem.length), U.uTime.value, 0.35 + 0.6 * mHi);
