@@ -367,7 +367,7 @@ const U = {uTime: {value: 0}, uIntro: {value: 0}, uScale: {value: VH() * 0.5 * r
            uShockP: {value: new THREE.Vector3()}, uShockT: {value: -1e4},
            uBass: {value: 0}, uLoud: {value: 0},   // party music (2026-11-23), 0 when nothing plays
            // music looks (2026-12-03): these defaults ARE the original look; musicTick moves them only while music plays
-           uShockK: {value: 0.9}, uShockW: {value: 6.0}, uShockV: {value: 42.0}, uBassK: {value: 0.4}, uLinkK: {value: 0}, uRunDur: {value: 1.8}, uBurstMin: {value: 0},
+           uShockK: {value: 0.9}, uShockW: {value: 6.0}, uShockV: {value: 42.0}, uBassK: {value: 0.4}, uLinkK: {value: 0}, uRunDur: {value: 1.8}, uBurstMin: {value: 0}, uBurstLin: {value: 0},
            uTint: {value: new THREE.Vector3(1, 1, 1)}, uTintK: {value: 0}};
 
 const col = new Float32Array(CAP * 3), size = new Float32Array(CAP), phase = new Float32Array(CAP),
@@ -477,7 +477,7 @@ const lpos = new Float32Array(CAPL * 6), lcol = new Float32Array(CAPL * 6), ldel
       llit = new Float32Array(CAPL * 2).fill(1), lfl = new Float32Array(CAPL * 2).fill(-1e4), lborn = new Float32Array(CAPL * 2).fill(-1e4);
 // Drift's flowing light (2026-12-14): lrun = when a run of light started along the link, lend = 0 at the
 // link's first end, 1 at the other, so the fragment shader knows where along the line it is.
-const lrun = new Float32Array(CAPL * 2).fill(-1e4), lend = new Float32Array(CAPL * 2);
+const lrun = new Float32Array(CAPL * 2).fill(-1e4), lend = new Float32Array(CAPL * 2), lrd = new Float32Array(CAPL * 2).fill(1);
 for (let j = 0; j < CAPL; j++) lend[j * 2 + 1] = 1;
 function setLink(l, j) {
   const a = idx.get(l.from), b = idx.get(l.to), w = Math.max(0.15, Math.min(1, +l.value || 0.5));
@@ -502,12 +502,13 @@ lg.setAttribute('aFlash', new THREE.BufferAttribute(lfl, 1));
 lg.setAttribute('aBorn', new THREE.BufferAttribute(lborn, 1));
 lg.setAttribute('aRun', new THREE.BufferAttribute(lrun, 1));
 lg.setAttribute('aEndS', new THREE.BufferAttribute(lend, 1));
+lg.setAttribute('aRunD', new THREE.BufferAttribute(lrd, 1));
 lg.setDrawRange(0, links.length * 2);
 const linkMat = new THREE.ShaderMaterial({
   uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   vertexShader: INTRO_GLSL + `
-    uniform float uFocus, uTime, uLinkK, uRunDur; attribute vec3 aColor; attribute float aDelay, aLit, aDens, aFlash, aBorn, aRun, aEndS;
-    varying vec3 vCol; varying float vA, vS, vK;
+    uniform float uFocus, uTime, uLinkK, uRunDur; attribute vec3 aColor; attribute float aDelay, aLit, aDens, aFlash, aBorn, aRun, aEndS, aRunD;
+    varying vec3 vCol; varying float vA, vS, vK, vD;
     void main() {
       vec3 p = introPos(position, aDelay);
       gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
@@ -515,19 +516,24 @@ const linkMat = new THREE.ShaderMaterial({
       float bk = aBorn > -1000.0 ? smoothstep(0.0, 1.5, uTime - aBorn) : 1.0;
       vCol = mix(aColor, vec3(1.0), fl * 0.35) * (1.0 + 2.0 * fl);
       vA = (smoothstep(0.55, 1.0, uIntro) * mix(0.075 * aDens, mix(0.02 * aDens, 0.9, aLit), uFocus) * (1.0 + uLinkK) + 0.5 * fl) * bk;   // uLinkK: Drift brightens the lines (0 = original)
-      vS = aEndS; vK = (uTime - aRun) / uRunDur;
+      vS = aEndS; vK = (uTime - aRun) / aRunD; vD = aRunD;
     }`,
   // a run of light: an eased head slides from one end of the line to the other, with a long soft tail
   // behind it and a short soft edge in front, fading in and out so nothing pops (Myra: "more fluid").
-  fragmentShader: `uniform float uIntro; varying vec3 vCol; varying float vA, vS, vK;
+  fragmentShader: `uniform float uIntro; varying vec3 vCol; varying float vA, vS, vK, vD;
     void main() {
       float a = vA; vec3 c = vCol;
-      if (vK > 0.0 && vK < 1.0) {
-        float h = vK * vK * (3.0 - 2.0 * vK), d = vS - h;
+      // 2026-12-14 (Myra: "move from section to section like fluidly", "look like swirls"): runs now chain line to
+      // line, so the head moves at a steady (linear) pace and the tail keeps glowing after the head has passed
+      // on to the next line (vK up to 2.2), instead of each line easing in and out on its own.
+      // The tail is measured in SECONDS since the head passed this spot (ts), so a stream leaves a ~1.5 s comet trail
+      // over every line it has crossed, which is what draws the swirl.
+      float ts = (vK - vS) * vD;
+      if (vK > 0.0 && ts < 5.0) {
         // 2026-12-14 (Myra: "it's very subtle ... I can only see it when it is very close up"): brighter head,
         // longer tail, so a run still reads with the whole brain in view (WebGL lines can't get thicker).
-        float band = d < 0.0 ? exp(-d * d / 0.16) : exp(-d * d / 0.008);
-        float g = band * sin(vK * 3.14159) * smoothstep(0.9, 1.0, uIntro);
+        float band = ts >= 0.0 ? exp(-ts / 1.5) : exp(-ts * ts / 0.003);
+        float g = band * smoothstep(0.9, 1.0, uIntro);
         a += 1.1 * g; c = mix(c, vec3(1.0), 0.45 * g) * (1.0 + 3.0 * g);
       }
       gl_FragColor = vec4(c, a);
@@ -580,11 +586,11 @@ bg.setAttribute('aDur', new THREE.BufferAttribute(bdur, 1));
 const burstMat = new THREE.ShaderMaterial({
   uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   vertexShader: `
-    uniform float uTime, uScale, uBurstMin; attribute vec3 aEnd, aColor; attribute float aT0, aDur; varying vec3 vCol; varying float vA;
+    uniform float uTime, uScale, uBurstMin, uBurstLin; attribute vec3 aEnd, aColor; attribute float aT0, aDur; varying vec3 vCol; varying float vA;
     void main() {
       float k = (uTime - aT0) / aDur;
       if (k < 0.0 || k > 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; vA = 0.0; vCol = vec3(0.0); return; }
-      float e = k * k * (3.0 - 2.0 * k);
+      float e = mix(k * k * (3.0 - 2.0 * k), k, uBurstLin);   // uBurstLin 1 = steady pace (Drift's chained streams)
       vec4 mv = modelViewMatrix * vec4(mix(position, aEnd, e), 1.0);
       gl_PointSize = max(4.4 * uScale / -mv.z, uBurstMin);   // uBurstMin: Drift keeps its sparks visible when zoomed out (0 = original)
       gl_Position = projectionMatrix * mv;
@@ -1047,6 +1053,47 @@ function setFx(v) {
   lookToast.classList.add('on'); clearTimeout(lookToastT);
   lookToastT = setTimeout(() => lookToast.classList.remove('on'), 1800);
 }
+// 🌀 Drift's swirl streams (see musicTick). Each stream: the node it is at, the line it came along, when its current
+// hop started and how long it lasts, how many hops it has made, its colour, and its in/out drift.
+const SWIRL_N = 32;
+const swirls = Array.from({length: SWIRL_N}, (_, k) => ({node: -1, prev: -1, t0: -1e4, dur: 0, hops: 0, c: new THREE.Color(), drift: k % 2 ? 0.25 : -0.25}));
+function swirlSpawn(S) {
+  S.node = -1;
+  for (let tries = 0; tries < 30; tries++) {
+    const i = Math.floor(Math.random() * mem.length);
+    if (nodeLinks[i] && nodeLinks[i].length >= 2) { S.node = i; break; }
+  }
+  if (S.node < 0) return;
+  S.prev = -1; S.hops = 0;
+  S.c.setRGB(col[S.node * 3], col[S.node * 3 + 1], col[S.node * 3 + 2]).lerp(WHITE, 0.5);
+}
+function swirlHop(S, speed) {
+  const cur = S.node;
+  const px = pos[cur * 3], pz = pos[cur * 3 + 2], r = Math.hypot(px, pz) || 1;
+  // the way we want to go: around the core (a tangent of the circle round the vertical axis), plus a little in or out
+  const wx = pz / r + S.drift * px / r, wz = -px / r + S.drift * pz / r;
+  let best = -1, bestScore = -1e9, bestOut = false;
+  for (const j of nodeLinks[cur]) {
+    if (j >= links.length) continue;
+    const out = idx.get(links[j].from) !== cur;   // true: the line's far end (vertex 0) is where we're going
+    const o = j * 6, a = out ? o + 3 : o, b = out ? o : o + 3;
+    const dx = lpos[b] - lpos[a], dy = lpos[b + 1] - lpos[a + 1], dz = lpos[b + 2] - lpos[a + 2], L = Math.hypot(dx, dy, dz) || 1;
+    let score = (dx * wx + dz * wz) / L - 0.5 * Math.abs(dy) / L + 0.15 * Math.random();
+    if (j === S.prev) score -= 5;
+    if (score > bestScore) { bestScore = score; best = j; bestOut = out; }
+  }
+  if (best < 0) { S.node = -1; return; }
+  const o = best * 6, a = bestOut ? o + 3 : o, b = bestOut ? o : o + 3;
+  const p0 = lpos.subarray(a, a + 3), p1 = lpos.subarray(b, b + 3);
+  const L = Math.hypot(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]);
+  const t = U.uTime.value;
+  S.dur = Math.min(2.0, Math.max(0.12, L / speed)); S.t0 = t;
+  lend[best * 2] = bestOut ? 1 : 0; lend[best * 2 + 1] = bestOut ? 0 : 1;   // the shader's 0 end = where the light starts
+  lrun[best * 2] = lrun[best * 2 + 1] = t; lrd[best * 2] = lrd[best * 2 + 1] = S.dur; lDirty = true;
+  burst(p0, p1, t, S.dur, S.c);
+  const nxt = bestOut ? idx.get(links[best].from) : idx.get(links[best].to);
+  S.prev = best; S.node = nxt === undefined ? -1 : nxt; S.hops++;
+}
 function musicTick(dt) {
   let lo = 0, mid = 0, hi = 0, kickNow = false;
   if (music && music.state === 'playing') {
@@ -1080,7 +1127,7 @@ function musicTick(dt) {
   holo.scale.setScalar(1 + 0.07 * mLo);
   // the chosen look, on top of the shared base above. `on` is 0 with no music, so the extras vanish.
   const on = Math.min(1, (mLo + mMid + mHi) * 2), L = LOOKS[look].name;
-  U.uShockK.value = 0.9; U.uShockW.value = 6.0; U.uShockV.value = 42.0; U.uBassK.value = 0.4; U.uTintK.value = 0; U.uLinkK.value = 0; U.uBurstMin.value = 0;
+  U.uShockK.value = 0.9; U.uShockW.value = 6.0; U.uShockV.value = 42.0; U.uBassK.value = 0.4; U.uTintK.value = 0; U.uLinkK.value = 0; U.uBurstMin.value = 0; U.uBurstLin.value = 0;
   if (L === 'Shockwave') {
     U.uShockK.value = 0.9 + 1.4 * on; U.uShockW.value = 6.0 + 9.0 * on; U.uShockV.value = 42.0 - 12.0 * on;   // big, wide, slower rings
     U.uBassK.value = 0.4 + 0.5 * on;
@@ -1128,34 +1175,20 @@ function musicTick(dt) {
     // link lines. Every kick sends a wave of them, a steady trickle follows the song's loudness, and the
     // always-on pulses that crawl along his strongest links run faster with the music.
     U.uPc.value += dt * 2.5 * glow;
-    if (links.length) {
-      // 2026-12-14 (Myra: "the sparkle overpowers the thin lines"): a third as many sparks, and the line each
-      // spark runs along now glows itself, so the light reads as moving through the lines, not dots on top.
-      // 2026-12-14 (Myra: only visible close up): many more runs at once, each on the longest of 3 random
-      // links (long lines still read when the whole brain is in view), and sparks never shrink below 3 px.
-      U.uBurstMin.value = 3.0;
-      let n = (kickNow ? Math.round(24 * on) : 0) + Math.floor(dt * 45 * glow + Math.random());
-      while (n-- > 0) {
-        let j = Math.floor(Math.random() * links.length), best = -1;
-        for (let t = 0; t < 3; t++) {
-          const q = t ? Math.floor(Math.random() * links.length) : j, o = q * 6;
-          const L2 = (lpos[o] - lpos[o + 3]) ** 2 + (lpos[o + 1] - lpos[o + 4]) ** 2 + (lpos[o + 2] - lpos[o + 5]) ** 2;
-          if (L2 > best) { best = L2; j = q; }
-        }
-        const a = idx.get(links[j].from);
-        if (a === undefined) continue;
-        const c = tmpC.setRGB(col[a * 3], col[a * 3 + 1], col[a * 3 + 2]).lerp(WHITE, 0.5);
-        // the spark rides the head of a run of light along the line (same start, same length, same easing),
-        // instead of the whole line flashing on at once
-        // 2026-12-14 (Myra: "have the lines light move in the same direction all the time"): every run flows
-        // OUTWARD, from the end nearer his core to the end farther away, so the whole brain reads as one current.
-        let p0 = lpos.subarray(j * 6, j * 6 + 3), p1 = lpos.subarray(j * 6 + 3, j * 6 + 6);
-        const out = p0[0] * p0[0] + p0[1] * p0[1] + p0[2] * p0[2] > p1[0] * p1[0] + p1[1] * p1[1] + p1[2] * p1[2];
-        if (out) [p0, p1] = [p1, p0];
-        lend[j * 2] = out ? 1 : 0; lend[j * 2 + 1] = out ? 0 : 1;   // the shader's 0 end = where the light starts
-        burst(p0, p1, U.uTime.value, U.uRunDur.value, c);
-        lrun[j * 2] = lrun[j * 2 + 1] = U.uTime.value; lDirty = true;
-      }
+    // 🌀 SWIRL STREAMS (2026-12-14, Myra: "it still looks pretty random. is there a way to make it move from section
+    // to section like fluidly" + "i want it to look like swirls"). Instead of runs on random lines, a few streams of
+    // light travel THROUGH the graph: each one hops line to line, always picking the next line that best keeps it
+    // circling his core in the same direction as the spin (with a slow drift in or out), so they read as currents
+    // swirling from section to section. Louder music = more streams and faster; kicks surge them.
+    U.uBurstMin.value = 3.0; U.uBurstLin.value = 1;
+    const active = Math.round(8 + 24 * glow);
+    for (let k = 0; k < SWIRL_N; k++) {
+      const S = swirls[k];
+      if (U.uTime.value < S.t0 + S.dur) continue;
+      if (k >= active || on < 0.02) { S.node = -1; continue; }   // idle streams stop at the end of their line
+      if (S.node < 0 || S.hops > 40 || Math.random() < 0.01) swirlSpawn(S);
+      if (S.node < 0) continue;
+      swirlHop(S, SCENE_R * (0.3 + 0.6 * glow) * (1 + 1.2 * dJolt * on));
     }
   }
   if (heard) U.uShockK.value *= fx;   // kick rings follow the dimmer too
@@ -1181,7 +1214,7 @@ function frame(now) {
   if (geomDirty) { for (const a of Object.values(ng.attributes)) a.needsUpdate = true; for (const a of Object.values(lg.attributes)) a.needsUpdate = true; }
   else {
     if (nDirty) { ng.attributes.aFlash.needsUpdate = true; ng.attributes.aAmp.needsUpdate = true; }
-    if (lDirty) { lg.attributes.aFlash.needsUpdate = true; lg.attributes.aRun.needsUpdate = true; lg.attributes.aEndS.needsUpdate = true; }
+    if (lDirty) { lg.attributes.aFlash.needsUpdate = true; lg.attributes.aRun.needsUpdate = true; lg.attributes.aEndS.needsUpdate = true; lg.attributes.aRunD.needsUpdate = true; }
   }
   if (bDirty) for (const a of Object.values(bg.attributes)) a.needsUpdate = true;
   nDirty = lDirty = bDirty = geomDirty = false;
