@@ -367,7 +367,7 @@ const U = {uTime: {value: 0}, uIntro: {value: 0}, uScale: {value: VH() * 0.5 * r
            uShockP: {value: new THREE.Vector3()}, uShockT: {value: -1e4},
            uBass: {value: 0}, uLoud: {value: 0},   // party music (2026-11-23), 0 when nothing plays
            // music looks (2026-12-03): these defaults ARE the original look; musicTick moves them only while music plays
-           uShockK: {value: 0.9}, uShockW: {value: 6.0}, uShockV: {value: 42.0}, uBassK: {value: 0.4},
+           uShockK: {value: 0.9}, uShockW: {value: 6.0}, uShockV: {value: 42.0}, uBassK: {value: 0.4}, uLinkK: {value: 0},
            uTint: {value: new THREE.Vector3(1, 1, 1)}, uTintK: {value: 0}};
 
 const col = new Float32Array(CAP * 3), size = new Float32Array(CAP), phase = new Float32Array(CAP),
@@ -500,14 +500,14 @@ lg.setDrawRange(0, links.length * 2);
 const linkMat = new THREE.ShaderMaterial({
   uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   vertexShader: INTRO_GLSL + `
-    uniform float uFocus, uTime; attribute vec3 aColor; attribute float aDelay, aLit, aDens, aFlash, aBorn; varying vec3 vCol; varying float vA;
+    uniform float uFocus, uTime, uLinkK; attribute vec3 aColor; attribute float aDelay, aLit, aDens, aFlash, aBorn; varying vec3 vCol; varying float vA;
     void main() {
       vec3 p = introPos(position, aDelay);
       gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
       float fl = uTime >= aFlash ? exp(-(uTime - aFlash) * 0.9) : 0.0;
       float bk = aBorn > -1000.0 ? smoothstep(0.0, 1.5, uTime - aBorn) : 1.0;
       vCol = mix(aColor, vec3(1.0), fl * 0.35) * (1.0 + 2.0 * fl);
-      vA = (smoothstep(0.55, 1.0, uIntro) * mix(0.075 * aDens, mix(0.02 * aDens, 0.9, aLit), uFocus) + 0.5 * fl) * bk;
+      vA = (smoothstep(0.55, 1.0, uIntro) * mix(0.075 * aDens, mix(0.02 * aDens, 0.9, aLit), uFocus) * (1.0 + uLinkK) + 0.5 * fl) * bk;   // uLinkK: Drift brightens the lines (0 = original)
     }`,
   fragmentShader: `varying vec3 vCol; varying float vA; void main() { gl_FragColor = vec4(vCol, vA); }`
 });
@@ -1058,7 +1058,7 @@ function musicTick(dt) {
   holo.scale.setScalar(1 + 0.07 * mLo);
   // the chosen look, on top of the shared base above. `on` is 0 with no music, so the extras vanish.
   const on = Math.min(1, (mLo + mMid + mHi) * 2), L = LOOKS[look].name;
-  U.uShockK.value = 0.9; U.uShockW.value = 6.0; U.uShockV.value = 42.0; U.uBassK.value = 0.4; U.uTintK.value = 0;
+  U.uShockK.value = 0.9; U.uShockW.value = 6.0; U.uShockV.value = 42.0; U.uBassK.value = 0.4; U.uTintK.value = 0; U.uLinkK.value = 0;
   if (L === 'Shockwave') {
     U.uShockK.value = 0.9 + 1.4 * on; U.uShockW.value = 6.0 + 9.0 * on; U.uShockV.value = 42.0 - 12.0 * on;   // big, wide, slower rings
     U.uBassK.value = 0.4 + 0.5 * on;
@@ -1086,10 +1086,15 @@ function musicTick(dt) {
     // through the cloud, and the overall glow follows the song a bit faster and swings wider.
     const loud = (mLo + mMid + mHi) / 3;
     glow += (loud - glow) * Math.min(1, dt * (loud > glow ? 2.5 : 1.2));
-    bloom.strength += 1.4 * glow - 0.7 * mMid;           // swap the shared fast glow for the slow one
-    U.uLoud.value = 1.5 * glow; U.uBass.value = glow * glow;
-    holo.scale.setScalar(1 + 0.1 * glow);
-    U.uShockK.value = 0.6 + 0.6 * on; U.uShockW.value = 14.0; U.uShockV.value = 22.0;   // soft, wide, slow rolling waves
+    // 2026-12-14 (Myra, screenshot: "Sparkle is still too much"): the memories themselves were the glare. Big
+    // halos from the bass swell + loudness boost + kick rings, and bloom blowing the centre out to white. Drift
+    // now keeps the memories calm (no swell, small boost, faint rings, little extra bloom) and puts the music
+    // into the LINES instead: they brighten with the song so the thin lines and the light on them read clearly.
+    bloom.strength += 0.3 * glow - 0.7 * mMid;           // swap the shared fast glow for a small slow one
+    U.uLoud.value = 0.35 * glow; U.uBass.value = 0; U.uBassK.value = 0;
+    holo.scale.setScalar(1 + 0.04 * glow);
+    U.uShockK.value = 0.2 + 0.15 * on; U.uShockW.value = 14.0; U.uShockV.value = 22.0;   // faint rolling waves
+    U.uLinkK.value = 4.0 * glow;
     // 2026-12-14 (Myra: "make the light move between the lines more too"): sparks of light travel along the
     // link lines. Every kick sends a wave of them, a steady trickle follows the song's loudness, and the
     // always-on pulses that crawl along his strongest links run faster with the music.
@@ -1097,7 +1102,7 @@ function musicTick(dt) {
     if (links.length) {
       // 2026-12-14 (Myra: "the sparkle overpowers the thin lines"): a third as many sparks, and the line each
       // spark runs along now glows itself, so the light reads as moving through the lines, not dots on top.
-      let n = (kickNow ? Math.round(10 * on) : 0) + (Math.random() < dt * 14 * glow ? 1 : 0);
+      let n = (kickNow ? Math.round(6 * on) : 0) + (Math.random() < dt * 10 * glow ? 1 : 0);
       while (n-- > 0) {
         const j = Math.floor(Math.random() * links.length), a = idx.get(links[j].from);
         if (a === undefined) continue;
