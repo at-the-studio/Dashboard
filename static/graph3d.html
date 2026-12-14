@@ -1081,13 +1081,15 @@ function musicTick(dt) {
     if (kickNow) jolt = 1;
     jolt *= Math.exp(-dt * 3.5);
     controls.autoRotateSpeed *= 1 + 5 * jolt * on;
+    // 2026-12-14 (Myra testing it: "the sparkle effect is too much and not enough movement of light otherwise"):
+    // no random memory flashes at all now; instead each kick sends a brighter, slower wave of light rolling out
+    // through the cloud, and the overall glow follows the song a bit faster and swings wider.
     const loud = (mLo + mMid + mHi) / 3;
-    glow += (loud - glow) * Math.min(1, dt * (loud > glow ? 1.2 : 0.8));
-    bloom.strength += 0.9 * glow - 0.7 * mMid;           // swap the shared fast glow for the slow one
-    U.uLoud.value = glow; U.uBass.value = glow * glow;
-    holo.scale.setScalar(1 + 0.07 * glow);
-    U.uShockK.value = 0.35; U.uShockW.value = 12.0; U.uShockV.value = 28.0;
-    if (mem.length && Math.random() < dt * 0.8 * on) flash(Math.floor(Math.random() * mem.length), U.uTime.value, 0.3);
+    glow += (loud - glow) * Math.min(1, dt * (loud > glow ? 2.5 : 1.2));
+    bloom.strength += 1.4 * glow - 0.7 * mMid;           // swap the shared fast glow for the slow one
+    U.uLoud.value = 1.5 * glow; U.uBass.value = glow * glow;
+    holo.scale.setScalar(1 + 0.1 * glow);
+    U.uShockK.value = 0.6 + 0.6 * on; U.uShockW.value = 14.0; U.uShockV.value = 22.0;   // soft, wide, slow rolling waves
   }
   if (heard) U.uShockK.value *= fx;   // kick rings follow the dimmer too
   if (L !== 'Storm' && L !== 'Drift' && mHi > 0.4 && Math.random() < dt * 45 * (mHi - 0.4)) flash(Math.floor(Math.random() * mem.length), U.uTime.value, 0.35 + 0.6 * mHi);
