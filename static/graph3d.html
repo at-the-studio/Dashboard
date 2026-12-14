@@ -367,7 +367,7 @@ const U = {uTime: {value: 0}, uIntro: {value: 0}, uScale: {value: VH() * 0.5 * r
            uShockP: {value: new THREE.Vector3()}, uShockT: {value: -1e4},
            uBass: {value: 0}, uLoud: {value: 0},   // party music (2026-11-23), 0 when nothing plays
            // music looks (2026-12-03): these defaults ARE the original look; musicTick moves them only while music plays
-           uShockK: {value: 0.9}, uShockW: {value: 6.0}, uShockV: {value: 42.0}, uBassK: {value: 0.4}, uLinkK: {value: 0},
+           uShockK: {value: 0.9}, uShockW: {value: 6.0}, uShockV: {value: 42.0}, uBassK: {value: 0.4}, uLinkK: {value: 0}, uRunDur: {value: 1.8},
            uTint: {value: new THREE.Vector3(1, 1, 1)}, uTintK: {value: 0}};
 
 const col = new Float32Array(CAP * 3), size = new Float32Array(CAP), phase = new Float32Array(CAP),
@@ -475,6 +475,10 @@ const nodeMat = new THREE.ShaderMaterial({
 const lden = new Float32Array(CAPL * 2);
 const lpos = new Float32Array(CAPL * 6), lcol = new Float32Array(CAPL * 6), ldel = new Float32Array(CAPL * 2),
       llit = new Float32Array(CAPL * 2).fill(1), lfl = new Float32Array(CAPL * 2).fill(-1e4), lborn = new Float32Array(CAPL * 2).fill(-1e4);
+// Drift's flowing light (2026-12-14): lrun = when a run of light started along the link, lend = 0 at the
+// link's first end, 1 at the other, so the fragment shader knows where along the line it is.
+const lrun = new Float32Array(CAPL * 2).fill(-1e4), lend = new Float32Array(CAPL * 2);
+for (let j = 0; j < CAPL; j++) lend[j * 2 + 1] = 1;
 function setLink(l, j) {
   const a = idx.get(l.from), b = idx.get(l.to), w = Math.max(0.15, Math.min(1, +l.value || 0.5));
   const kw = l.mrole === 'keyword' ? 1.0 : 0.7;
@@ -496,11 +500,14 @@ lg.setAttribute('aLit', new THREE.BufferAttribute(llit, 1));
 lg.setAttribute('aDens', new THREE.BufferAttribute(lden, 1));
 lg.setAttribute('aFlash', new THREE.BufferAttribute(lfl, 1));
 lg.setAttribute('aBorn', new THREE.BufferAttribute(lborn, 1));
+lg.setAttribute('aRun', new THREE.BufferAttribute(lrun, 1));
+lg.setAttribute('aEndS', new THREE.BufferAttribute(lend, 1));
 lg.setDrawRange(0, links.length * 2);
 const linkMat = new THREE.ShaderMaterial({
   uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   vertexShader: INTRO_GLSL + `
-    uniform float uFocus, uTime, uLinkK; attribute vec3 aColor; attribute float aDelay, aLit, aDens, aFlash, aBorn; varying vec3 vCol; varying float vA;
+    uniform float uFocus, uTime, uLinkK, uRunDur; attribute vec3 aColor; attribute float aDelay, aLit, aDens, aFlash, aBorn, aRun, aEndS;
+    varying vec3 vCol; varying float vA, vS, vK;
     void main() {
       vec3 p = introPos(position, aDelay);
       gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
@@ -508,8 +515,21 @@ const linkMat = new THREE.ShaderMaterial({
       float bk = aBorn > -1000.0 ? smoothstep(0.0, 1.5, uTime - aBorn) : 1.0;
       vCol = mix(aColor, vec3(1.0), fl * 0.35) * (1.0 + 2.0 * fl);
       vA = (smoothstep(0.55, 1.0, uIntro) * mix(0.075 * aDens, mix(0.02 * aDens, 0.9, aLit), uFocus) * (1.0 + uLinkK) + 0.5 * fl) * bk;   // uLinkK: Drift brightens the lines (0 = original)
+      vS = aEndS; vK = (uTime - aRun) / uRunDur;
     }`,
-  fragmentShader: `varying vec3 vCol; varying float vA; void main() { gl_FragColor = vec4(vCol, vA); }`
+  // a run of light: an eased head slides from one end of the line to the other, with a long soft tail
+  // behind it and a short soft edge in front, fading in and out so nothing pops (Myra: "more fluid").
+  fragmentShader: `uniform float uIntro; varying vec3 vCol; varying float vA, vS, vK;
+    void main() {
+      float a = vA; vec3 c = vCol;
+      if (vK > 0.0 && vK < 1.0) {
+        float h = vK * vK * (3.0 - 2.0 * vK), d = vS - h;
+        float band = d < 0.0 ? exp(-d * d / 0.09) : exp(-d * d / 0.006);
+        float g = band * sin(vK * 3.14159) * smoothstep(0.9, 1.0, uIntro);
+        a += 0.55 * g; c = mix(c, vec3(1.0), 0.3 * g) * (1.0 + 1.5 * g);
+      }
+      gl_FragColor = vec4(c, a);
+    }`
 });
 { const o = new THREE.LineSegments(lg, linkMat); o.frustumCulled = false; brain.add(o); }
 
@@ -1107,9 +1127,11 @@ function musicTick(dt) {
         const j = Math.floor(Math.random() * links.length), a = idx.get(links[j].from);
         if (a === undefined) continue;
         const c = tmpC.setRGB(col[a * 3], col[a * 3 + 1], col[a * 3 + 2]).lerp(WHITE, 0.5);
-        const fwd = Math.random() < 0.5, p0 = lpos.subarray(j * 6, j * 6 + 3), p1 = lpos.subarray(j * 6 + 3, j * 6 + 6);
-        burst(fwd ? p0 : p1, fwd ? p1 : p0, U.uTime.value, 0.9 + 0.8 * Math.random(), c);
-        lfl[j * 2] = lfl[j * 2 + 1] = U.uTime.value; lDirty = true;
+        // the spark rides the head of a run of light along the line (same start, same length, same easing),
+        // instead of the whole line flashing on at once
+        const p0 = lpos.subarray(j * 6, j * 6 + 3), p1 = lpos.subarray(j * 6 + 3, j * 6 + 6);
+        burst(p0, p1, U.uTime.value, U.uRunDur.value, c);
+        lrun[j * 2] = lrun[j * 2 + 1] = U.uTime.value; lDirty = true;
       }
     }
   }
@@ -1136,7 +1158,7 @@ function frame(now) {
   if (geomDirty) { for (const a of Object.values(ng.attributes)) a.needsUpdate = true; for (const a of Object.values(lg.attributes)) a.needsUpdate = true; }
   else {
     if (nDirty) { ng.attributes.aFlash.needsUpdate = true; ng.attributes.aAmp.needsUpdate = true; }
-    if (lDirty) lg.attributes.aFlash.needsUpdate = true;
+    if (lDirty) { lg.attributes.aFlash.needsUpdate = true; lg.attributes.aRun.needsUpdate = true; }
   }
   if (bDirty) for (const a of Object.values(bg.attributes)) a.needsUpdate = true;
   nDirty = lDirty = bDirty = geomDirty = false;
