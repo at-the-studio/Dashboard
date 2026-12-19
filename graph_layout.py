@@ -1,16 +1,5 @@
 #!/usr/bin/env python3
-"""
-🔹---💠---🔹•MEMORY GRAPH LAYOUT (server-side)•🔹---💠---🔹
-The browser can't lay out ~6k memories / ~24k links in time (2026-10-10, after the recovery): it hit the
-60 s freeze while every node still sat in its random starting square, so the web drew as a square block.
-This computes the layout once with networkx and writes static/graph_layout_<bot>.json; graph.html places
-memories there and skips the in-browser simulation. Same links the page shows by default: every keyword
-link plus each memory's TOP_SIM strongest similarity links.
 
-    python3 graph_layout.py            # lang
-    python3 graph_layout.py sydney
-Runs nightly from cron after the edge rebuild.
-"""
 import json, os, sys, time
 from collections import defaultdict
 
