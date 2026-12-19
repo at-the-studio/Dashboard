@@ -1,28 +1,4 @@
 #!/usr/bin/env python3
-"""
-🔹---💠---🔹•MEMORY CORE LIVE FEED (2026-11-13)•🔹---💠---🔹
-Myra: a postable live version of the Hologram, where memories Lang recalls flash and fire pulses along their
-links, new memories bloom in, and the colours follow his state. "make sure the live view is censored."
-
-The embed is public (no dashboard login), so it reads ONLY static files, never the DB:
-  static/graph_embed_<bot>.json  nightly, from graph_layout.py: ids, types, importance, 3D positions, links
-  static/live_<bot>.json         this script, every minute from cron
-Neither holds memory text, names, user ids, channel ids or anything said. live_<bot>.json is:
-  now      server epoch when written
-  recalls  [[id, epoch], ...]  memories he recalled in the last WINDOW_S (last_accessed, set on every recall)
-  born     [[id, epoch, type, importance, [3 nearest laid-out ids]], ...]  memories formed since the last
-           nightly layout (they have no 3D spot yet; the page places them next to their nearest memories by
-           embedding, and the ones formed inside WINDOW_S bloom in live)
-  state    {stress, inhibition, coherence} + seeds: his state dials (see _state below)
-  replies  [[epoch, mine], ...]  when he sent a reply in the last WINDOW_S; mine = 1 if it answered the creator
-           (timestamps + that flag only, from active_conversations)
-  acts     [[epoch, kind], ...]  things he did in the last WINDOW_S other than replying: searching the web, Moltbook,
-           P2PCLAW, his paper, hearing audio, ... (Myra 2026-11-18). Read from the bot's activity_pulses.jsonl, which
-           holds only {t, k}; a kind not in ACT_KINDS is dropped, so nothing else can ride along into the public file.
-
-    python3 graph_live.py lang sydney     # one file per bot named
-Cron: every minute. About 0.6 s of CPU a run; only failures are written to graph_live.log.
-"""
 import json, os, re, sys, threading, time
 from datetime import datetime
 
