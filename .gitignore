@@ -12,3 +12,6 @@ static/live_*.json
 # written by the bot during a Listening Party song (his brain vibes to the music, 2026-11-23)
 static/lp_music_*.json
 .graph_live_*.json
+
+# dashboard login password (kept out of the public repo, 2026-12-19)
+.dashboard_password
