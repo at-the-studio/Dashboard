@@ -15,7 +15,17 @@ from flask import Flask, jsonify, request, render_template, Response, session, r
 app = Flask(__name__)
 app.secret_key = os.urandom(24)
 
-DASHBOARD_PASSWORD = "lilfarty2025"
+# 🔹---💠---🔹•DASHBOARD PASSWORD•🔹---💠---🔹
+# 2026-12-19 (Myra): repo went public, so the password is no longer in the code.
+# Set it in the DASHBOARD_PASSWORD env var, or put it alone in .dashboard_password
+# next to this file (gitignored). No fallback: if neither is set, the dashboard refuses to start.
+_PW_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".dashboard_password")
+DASHBOARD_PASSWORD = os.environ.get("DASHBOARD_PASSWORD", "").strip()
+if not DASHBOARD_PASSWORD and os.path.exists(_PW_FILE):
+    with open(_PW_FILE) as _f:
+        DASHBOARD_PASSWORD = _f.read().strip()
+if not DASHBOARD_PASSWORD:
+    raise RuntimeError("No dashboard password set. Put it in .dashboard_password (next to app.py) or the DASHBOARD_PASSWORD env var.")
 DASHBOARD_DIR = os.path.dirname(os.path.abspath(__file__))
 ECOSYSTEMS_FILE = os.path.join(DASHBOARD_DIR, "ecosystems.json")
 PYTHON = sys.executable  # Same Python running this script
