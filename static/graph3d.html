@@ -190,7 +190,7 @@
   <div id="legend" class="noembed"></div>
 </div>
 <div id="br" class="hud"><div><b>drag</b> orbit &middot; <b>scroll</b> zoom &middot; <b>click</b> trace</div>
-  <div><b>space</b> pause &middot; <b>h</b> hud &middot; <b>f</b> fullscreen &middot; <b>esc</b> reset</div></div>
+  <div><b>space</b> pause &middot; <b>h</b> hud &middot; <b>f</b> fullscreen &middot; <b>esc</b> reset &middot; <b>g</b> links he chose</div></div>
 <div id="live" class="hud"><div class="lh">neural activity</div><div id="feed"><div>listening&hellip;</div></div>
   <div class="lh noembed" style="margin-top:10px">state</div><div id="stateBars" class="noembed"></div></div>
 <div id="eLeft">
@@ -278,7 +278,7 @@ try {
     data = {nodes: e.ids.map((id, i) => { pos3[id] = [e.p[i * 3], e.p[i * 3 + 1], e.p[i * 3 + 2]]; imp[id] = e.imp[i];
                                           return {id, node_type: e.types[e.t[i]]}; }), links: []};
     for (let k = 0; k < e.l.length; k += 4)
-      data.links.push({from: e.ids[e.l[k]], to: e.ids[e.l[k + 1]], value: e.l[k + 2] / 100, mrole: e.l[k + 3] ? 'keyword' : 'semantic'});
+      data.links.push({from: e.ids[e.l[k]], to: e.ids[e.l[k + 1]], value: e.l[k + 2] / 100, mrole: e.l[k + 3] === 2 ? 'chosen' : e.l[k + 3] ? 'keyword' : 'semantic'});
     boot(45, 'resolving spatial lattice…');
     layout = {pos3, imp, generated: e.generated};
   } else {
@@ -311,10 +311,11 @@ const impK = n => { const v = IMP[n.id]; return v == null ? 0.35 : Math.max(0, M
 
 const raw = (data.links || []).filter(l => !l.kind && idx.has(l.from) && idx.has(l.to) && l.from !== l.to);
 const simBy = {};
-raw.forEach((l, i) => { if (l.mrole !== 'keyword') { (simBy[l.from] = simBy[l.from] || []).push(i); (simBy[l.to] = simBy[l.to] || []).push(i); } });
+// Links Lang chose himself ('chosen', lang_linked) are always kept and never compete for the TOP_SIM slots.
+raw.forEach((l, i) => { if (l.mrole !== 'keyword' && l.mrole !== 'chosen') { (simBy[l.from] = simBy[l.from] || []).push(i); (simBy[l.to] = simBy[l.to] || []).push(i); } });
 const keepSim = new Set();
 Object.values(simBy).forEach(ix => ix.sort((a, b) => (+raw[b].value || 0) - (+raw[a].value || 0)).slice(0, TOP_SIM).forEach(i => keepSim.add(i)));
-const links = raw.filter((l, i) => l.mrole === 'keyword' || keepSim.has(i));
+const links = raw.filter((l, i) => l.mrole === 'keyword' || l.mrole === 'chosen' || keepSim.has(i));
 
 // 2026-11-14 (Bobby): Sydney-only, visual-only brightness rescale for SEMANTIC edges.
 // setLink() below renders each link's brightness straight off l.value clamped into
@@ -329,10 +330,10 @@ const links = raw.filter((l, i) => l.mrole === 'keyword' || keepSim.has(i));
 // purely remaps displayed brightness within the semantic edges' own real min/max.
 // 2026-11-25 Myra: "yes turn it on for Lang" -- now runs on both bots.
 if (BOT === 'sydney' || BOT === 'lang') {
-  const semVals = links.filter(l => l.mrole !== 'keyword').map(l => +l.value || 0);
+  const semVals = links.filter(l => l.mrole === 'semantic').map(l => +l.value || 0);
   if (semVals.length > 1) {
     const semMin = Math.min(...semVals), semSpan = Math.max(...semVals) - semMin;
-    if (semSpan > 1e-6) links.forEach(l => { if (l.mrole !== 'keyword') l.value = (+l.value - semMin) / semSpan; });
+    if (semSpan > 1e-6) links.forEach(l => { if (l.mrole === 'semantic') l.value = (+l.value - semMin) / semSpan; });
   }
 }
 const nbrs = mem.map(() => []), nodeLinks = mem.map(() => []);
@@ -479,13 +480,19 @@ const lpos = new Float32Array(CAPL * 6), lcol = new Float32Array(CAPL * 6), ldel
 // link's first end, 1 at the other, so the fragment shader knows where along the line it is.
 const lrun = new Float32Array(CAPL * 2).fill(-1e4), lend = new Float32Array(CAPL * 2), lrd = new Float32Array(CAPL * 2).fill(1);
 for (let j = 0; j < CAPL; j++) lend[j * 2 + 1] = 1;
+// Links he chose are a soft gold (no glow of their own: same line shader, same brightness range as the
+// others, so the calm look stays). 'g' hides or shows them.
+const CHOSEN = new THREE.Color('#E3C27A');
+let chosenOn = true;
 function setLink(l, j) {
   const a = idx.get(l.from), b = idx.get(l.to), w = Math.max(0.15, Math.min(1, +l.value || 0.5));
   const kw = l.mrole === 'keyword' ? 1.0 : 0.7;
+  const his = l.mrole === 'chosen', hk = his ? (chosenOn ? 0.75 : 0) : 0;
   for (let e = 0; e < 2; e++) {
     const n = e ? b : a;
     lpos.set([pos[n * 3], pos[n * 3 + 1], pos[n * 3 + 2]], j * 6 + e * 3);
-    lcol.set([col[n * 3] * w * kw, col[n * 3 + 1] * w * kw, col[n * 3 + 2] * w * kw], j * 6 + e * 3);
+    if (his) lcol.set([CHOSEN.r * hk, CHOSEN.g * hk, CHOSEN.b * hk], j * 6 + e * 3);
+    else lcol.set([col[n * 3] * w * kw, col[n * 3 + 1] * w * kw, col[n * 3 + 2] * w * kw], j * 6 + e * 3);
     ldel[j * 2 + e] = delay[n];
     lden[j * 2 + e] = Math.min(dens[a], dens[b]);
     lborn[j * 2 + e] = Math.max(aBorn[a], aBorn[b]);
@@ -541,7 +548,7 @@ const linkMat = new THREE.ShaderMaterial({
 });
 { const o = new THREE.LineSegments(lg, linkMat); o.frustumCulled = false; brain.add(o); }
 
-const strong = links.map((l, j) => [j, (+l.value || 0) * (l.mrole === 'keyword' ? 1.15 : 1)]).sort((a, b) => b[1] - a[1]).slice(0, PULSES);
+const strong = links.map((l, j) => [j, l.mrole === 'chosen' ? 0.9 : (+l.value || 0) * (l.mrole === 'keyword' ? 1.15 : 1)]).sort((a, b) => b[1] - a[1]).slice(0, PULSES);
 const pa = new Float32Array(strong.length * 3), pb = new Float32Array(strong.length * 3), pc = new Float32Array(strong.length * 3),
       pph = new Float32Array(strong.length), psp = new Float32Array(strong.length);
 strong.forEach(([j], i) => {
@@ -762,6 +769,11 @@ addEventListener('keydown', e => {
   else if (e.key === 'f' || e.key === 'F') { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {}); }
   else if (e.key === 'Escape') setFocus(-1);
   else if (e.key === 'r' || e.key === 'R') recenter();
+  else if (e.key === 'g' || e.key === 'G') {   // links he chose: hide / show
+    chosenOn = !chosenOn;
+    links.forEach((l, j) => { if (l.mrole === 'chosen') setLink(l, j); });
+    lg.attributes.aColor.needsUpdate = true;
+  }
   else if (e.key === 'ArrowUp') { spreadT = Math.min(6, spreadT * 1.2); e.preventDefault(); }
   else if (e.key === 'ArrowDown') { spreadT = Math.max(0.3, spreadT / 1.2); e.preventDefault(); }
   else if (e.key === 'ArrowRight') { setLook(look + 1); e.preventDefault(); }

@@ -1402,7 +1402,10 @@ def graph_data():
         if s in valid and t in valid:
             etype = (e.get("edge_type") or "relates_to")
             links.append({"from": s, "to": t, "value": float(e.get("weight") or 0.5),
-                          "etype": etype, "mrole": ("keyword" if etype == kw_etype else "semantic")})
+                          "etype": etype,
+                          # 'chosen' = a link Lang made himself (lang_linked, Lang PR 53/41); the views
+                          # always show these instead of letting them lose to stronger look-alikes
+                          "mrole": ("keyword" if etype == kw_etype else "chosen" if etype == "lang_linked" else "semantic")})
             deg[s] += 1; deg[t] += 1
     by_id = {n["id"]: n for n in nodes}
     for nid, d in deg.items():

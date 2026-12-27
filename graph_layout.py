@@ -12,6 +12,7 @@ TOP_SIM = 2                 # keep in step with TOP_SIM in static/graph.html
 # keyword-backbone edge type per bot (same as _GRAPH_TUNING kw_etype in app.py): Lang 'shares_topic' (from
 # backfill_memory_edges.py); Sydney's keyword backbone is 'relates_to', her semantic links 'similar_to'
 KW_ETYPE = {'lang': 'shares_topic', 'sydney': 'relates_to'}
+CHOSEN_ETYPE = 'lang_linked'   # links Lang made himself (Lang PR 53/41); never part of the layout
 ENVS = {'lang': ('/home/lang/Downloads/LangFinal/Lang/.env', 'lang_memories'),
         'sydney': ('/home/lang/Downloads/SydneyFinal/Sydney-main/.env', 'sydney_memories')}
 
@@ -147,9 +148,14 @@ def _load(bot):
     db.close()
 
     valid = set(ids)
-    keep, sim_by_node = [], defaultdict(list)
+    keep, sim_by_node, chosen = [], defaultdict(list), []
     for i, (s, t, w, et) in enumerate(edges):
         if s not in valid or t not in valid:
+            continue
+        if (et or '') == CHOSEN_ETYPE:
+            # links Lang made himself: shown in the views, NOT used to place memories (that would
+            # reshape the brain; Myra decides that separately, 2026-12-27)
+            chosen.append((s, t, float(w or 0.5)))
             continue
         if (et or '') == KW_ETYPE.get(bot, 'shares_topic'):
             keep.append((s, t, float(w or 0.5), True))
@@ -160,10 +166,10 @@ def _load(bot):
         ix.sort(key=lambda i: float(edges[i][2] or 0), reverse=True)
         strong.update(ix[:TOP_SIM])
     keep += [(edges[i][0], edges[i][1], float(edges[i][2] or 0.5), False) for i in strong]
-    return ids, imp, types, keep
+    return ids, imp, types, keep, chosen
 
 
-def write_embed(bot, ids, imp, types, keep, pos3, generated, path=None):
+def write_embed(bot, ids, imp, types, keep, pos3, generated, path=None, chosen=()):
     """static/graph_embed_<bot>.json: the PUBLIC data for the Hologram embed (2026-11-13, Myra wanted a live view
     she can post places). /static/ is served without the dashboard login, so this holds structure only:
     memory ids, types, importance, 3D positions and links. No content, no names, no people hubs.
@@ -182,6 +188,9 @@ def write_embed(bot, ids, imp, types, keep, pos3, generated, path=None):
     for s, t, w, kw in keep:
         if s in ix and t in ix and s != t:
             l.extend((ix[s], ix[t], int(round(max(0.05, min(1.0, w)) * 100)), 1 if kw else 0))
+    for s, t, w in chosen:   # flag 2 = a link he chose himself (graph3d.html draws these gold)
+        if s in ix and t in ix and s != t:
+            l.extend((ix[s], ix[t], int(round(max(0.05, min(1.0, w)) * 100)), 2))
     path = path or os.path.join(HERE, 'static', f'graph_embed_{bot}.json')
     with open(path + '.tmp', 'w') as f:
         json.dump({'generated': generated, 'bot': bot, 'ids': ids, 'types': tnames,
@@ -194,7 +203,7 @@ def write_embed(bot, ids, imp, types, keep, pos3, generated, path=None):
 def build(bot):
     global _BOT
     _BOT = bot
-    ids, imp, types, keep = _load(bot)
+    ids, imp, types, keep, chosen = _load(bot)
     g = nx.Graph()
     g.add_nodes_from(ids)
     for s, t, w, _kw in keep:
@@ -228,17 +237,17 @@ def build(bot):
     os.replace(tmp, path)
     print(f"[GRAPH LAYOUT] {bot}: {len(ids)} memories, {len(keep)} links laid out in {time.time() - t0:.0f}s -> {path}")
     if not os.environ.get('GRAPH_LAYOUT_OUT'):   # test runs write elsewhere; leave the public embed alone
-        write_embed(bot, ids, imp, types, keep, out3, generated)
+        write_embed(bot, ids, imp, types, keep, out3, generated, chosen=chosen)
     elif os.environ.get('GRAPH_EMBED_OUT'):       # test run with its own embed file, for a preview link
-        write_embed(bot, ids, imp, types, keep, out3, generated, path=os.environ['GRAPH_EMBED_OUT'])
+        write_embed(bot, ids, imp, types, keep, out3, generated, path=os.environ['GRAPH_EMBED_OUT'], chosen=chosen)
 
 
 def embed_only(bot):
     """Rewrite the embed file from the CURRENT layout file without re-running the 5-minute layout."""
     with open(os.path.join(HERE, 'static', f'graph_layout_{bot}.json')) as f:
         lay = json.load(f)
-    ids, imp, types, keep = _load(bot)
-    write_embed(bot, ids, imp, types, keep, lay.get('pos3'), lay.get('generated'))
+    ids, imp, types, keep, chosen = _load(bot)
+    write_embed(bot, ids, imp, types, keep, lay.get('pos3'), lay.get('generated'), chosen=chosen)
 
 
 if __name__ == '__main__':
