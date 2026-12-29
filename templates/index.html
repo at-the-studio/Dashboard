@@ -456,6 +456,7 @@ function toggleConfig() {
 
 function rebuildConfigDropdown() {
   const sel = document.getElementById('config-select');
+  const picked = sel.value;   // a rebuild must not drop the file being edited
   // Keep the first default option
   sel.innerHTML = '<option value="">-- Select bot file --</option>';
   // We'll populate from the last status data
@@ -475,6 +476,7 @@ function rebuildConfigDropdown() {
       }
     }
   }
+  if (picked && [...sel.options].some(o => o.value === picked)) sel.value = picked;
 }
 
 // Called after renderColumns to store file info
@@ -488,21 +490,49 @@ function storeFileInfo(data) {
   rebuildConfigDropdown();
 }
 
+// The file the editor really holds ("eco/role:file"), or '' if nothing loaded. Save refuses anything else, so a
+// failed load (expired login, dashboard restarting) can't look like an empty file or overwrite the wrong one.
+let configLoaded = '';
+
+function showConfigStatus(text, sticky) {
+  const status = document.getElementById('save-status');
+  status.textContent = text;
+  status.style.display = 'inline';
+  if (!sticky) setTimeout(() => { if (status.textContent === text) status.style.display = 'none'; }, 3000);
+}
+
 async function loadConfig() {
+  const area = document.getElementById('config-area');
   const val = document.getElementById('config-select').value;
-  if (!val) { document.getElementById('config-area').value = ''; return; }
+  area.value = '';
+  configLoaded = '';
+  document.getElementById('save-status').style.display = 'none';
+  if (!val) return;
   const [role, fileKey] = val.split(':');
+  const want = `${activeEcosystem}/${val}`;
+  const stillWanted = () => want === `${activeEcosystem}/${document.getElementById('config-select').value}`;
   try {
     const res = await fetch(`/api/config/${activeEcosystem}/${role}/${encodeURIComponent(fileKey)}`);
+    if (res.redirected) throw new Error('you are logged out, refresh the page and log in');
     const data = await res.json();
-    document.getElementById('config-area').value = data.content || '';
-  } catch(e) {}
+    if (!res.ok || typeof data.content !== 'string') throw new Error(data.error || `HTTP ${res.status}`);
+    if (!stillWanted()) return;   // another file was picked while this one loaded
+    area.value = data.content;
+    configLoaded = want;
+    if (!data.content.trim()) showConfigStatus(`${fileKey} is blank or missing on disk`, true);
+  } catch(e) {
+    if (stillWanted()) showConfigStatus(`Could not load ${fileKey}: ${e.message}. The file itself was not touched.`, true);
+  }
 }
 
 async function saveConfig() {
   const val = document.getElementById('config-select').value;
   if (!val) return;
   const [role, fileKey] = val.split(':');
+  if (configLoaded !== `${activeEcosystem}/${val}`) {
+    showConfigStatus(`Not saved: ${fileKey} never loaded here. Pick it again first.`, true);
+    return;
+  }
   const content = document.getElementById('config-area').value;
   try {
     const res = await fetch(`/api/config/${activeEcosystem}/${role}/${encodeURIComponent(fileKey)}`, {
@@ -510,12 +540,13 @@ async function saveConfig() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ content })
     });
+    if (res.redirected) throw new Error('you are logged out, refresh the page and log in');
     const data = await res.json();
-    const status = document.getElementById('save-status');
-    status.textContent = data.ok ? 'Saved!' : 'Error: ' + data.error;
-    status.style.display = 'inline';
-    setTimeout(() => { status.style.display = 'none'; }, 3000);
-  } catch(e) {}
+    if (data.ok) showConfigStatus('Saved!');
+    else showConfigStatus('Error: ' + data.error, true);
+  } catch(e) {
+    showConfigStatus(`Not saved: ${e.message}`, true);
+  }
 }
 
 // --- Discord Status ---
