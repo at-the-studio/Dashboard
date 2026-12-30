@@ -943,6 +943,9 @@ def api_config_save(ecosystem, role, file_key):
 
     data = request.get_json()
     content = data.get("content", "")
+    # Never write a blank file (2026-12-28: the editor showed character.xml empty; saving that would have wiped it)
+    if not content.strip():
+        return jsonify({"ok": False, "error": f"Not saved: the editor is blank, so {file_key} was left as it was."}), 400
     try:
         with open(files_map[file_key], "w") as f:
             f.write(content)
