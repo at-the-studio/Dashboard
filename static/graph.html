@@ -69,6 +69,7 @@
     <label class="row tog"><input id="orphans" type="checkbox"> Show orphans <span class="cnt" id="orphanCnt"></span></label>
     <div class="hint">Orphans are memories with no links to any other memory.</div>
     <label class="row tog"><input id="allsim" type="checkbox"> All similarity links</label>
+    <label class="row tog"><input id="chosen" type="checkbox"> Links he chose</label>
     <div class="hint">Off: each memory keeps only its 2 strongest "feels similar" links, so real clusters separate instead of one dense ball.</div>
   </details>
 
@@ -112,6 +113,7 @@
     <div class="legend">
       <div><span style="color:#c084fc">&#9473;&#9473;</span> shared topic <span style="color:#666">(keyword)</span></div>
       <div><span style="color:#A78BFA">&#9473;&#9473;</span> related meaning <span style="color:#666">(semantic, fainter)</span></div>
+      <div><span style="color:#E3C27A">&#9473;&#9473;</span> links he chose <span style="color:#666">(Lang joined these himself)</span></div>
       <div><span style="color:#FF2D95">&#9673; &#9473;</span> person <span style="color:#666">(ringed hub, pink links)</span></div>
       <div><span style="color:#8B72C9">&#9679; &#9473;</span> knowledge <span style="color:#666">(distilled)</span></div>
       <div style="margin-top:6px;color:#7a7ab8">Hover a memory to read it. Click it to light up its neighbours; click empty space to clear. Drag a node to move it.</div>
@@ -127,7 +129,7 @@ const KEY = 'memory-graph:' + BOT;
 const DEF = {
   forces:  {center: 0.01, repel: 80, spring: 0.04, dist: 150},
   display: {size: 10, thick: 0.6, fade: 8},
-  groups: [], typeColors: {}, orphans: true, people: false, knowledge: false, allSim: false, panel: true
+  groups: [], typeColors: {}, orphans: true, people: false, knowledge: false, allSim: false, chosen: true, panel: true
 };
 const PALETTE = ['#FFD54A','#4ade80','#38bdf8','#f472b6','#fb923c','#a78bfa','#f87171','#2dd4bf','#e879f9','#facc15'];
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -203,12 +205,14 @@ const TOP_SIM = 2;
 let strongSim = new Set();
 function markStrongSim() {
   const by = {};
-  links.forEach((l, i) => { if (!l.kind && l.mrole !== 'keyword') { (by[l.from] = by[l.from] || []).push(i); (by[l.to] = by[l.to] || []).push(i); } });
+  // links he chose ('chosen', lang_linked) never compete with look-alikes for the TOP_SIM slots
+  links.forEach((l, i) => { if (!l.kind && l.mrole !== 'keyword' && l.mrole !== 'chosen') { (by[l.from] = by[l.from] || []).push(i); (by[l.to] = by[l.to] || []).push(i); } });
   strongSim = new Set();
   Object.values(by).forEach(ix => ix.sort((a, b) => (Number(links[b].value) || 0) - (Number(links[a].value) || 0))
                                       .slice(0, TOP_SIM).forEach(i => strongSim.add(i)));
 }
 function edgeHidden(l, i) {
+  if (l.mrole === 'chosen') return !S.chosen;
   if (!l.kind && l.mrole !== 'keyword' && !S.allSim && !strongSim.has(i)) return true;
   if (l.kind === 'person') return !S.people;
   if (l.kind === 'knowledge' || l.kind === 'knowledge_kw') return !S.knowledge;
@@ -230,11 +234,13 @@ function edgeColor(l) {
   if (l.kind === 'person') return '#891c5a';
   if (l.kind === 'knowledge' || l.kind === 'knowledge_kw') return '#423463';
   if (l.mrole === 'keyword') return '#524584';
+  if (l.mrole === 'chosen') return '#6e5a32';   // muted gold, as quiet as the purples at rest
   return '#372a56';
 }
 function edgeHi(l) {
   if (l.kind === 'person') return '#FF2D95';
   if (l.kind === 'knowledge' || l.kind === 'knowledge_kw') return '#8B72C9';
+  if (l.mrole === 'chosen') return '#E3C27A';
   return l.mrole === 'keyword' ? '#c084fc' : '#A78BFA';
 }
 function lmul(l) {
@@ -627,12 +633,13 @@ $('holo').onclick = () => { location.href = '/static/graph3d.html?bot=' + encode
 $('ptoggle').onclick = () => { S.panel = !S.panel; save(); $('panel').style.display = S.panel ? 'block' : 'none'; };
 $('orphans').onchange   = e => { S.orphans = e.target.checked;   save(); buildGraph(); };
 $('allsim').onchange    = e => { S.allSim = e.target.checked;    save(); buildGraph(); };
+$('chosen').onchange    = e => { S.chosen = e.target.checked;    save(); buildGraph(); };
 $('people').onchange    = e => { S.people = e.target.checked;    save(); buildGraph(); };
 $('knowledge').onchange = e => { S.knowledge = e.target.checked; save(); buildGraph(); };
 $('bot').onchange = e => { location.search = '?bot=' + encodeURIComponent(e.target.value); };
 $('search').addEventListener('input', e => { searchQ = e.target.value.trim().toLowerCase(); debounce('rc', recolor, 150); });
 
-$('allsim').checked = !!S.allSim; $('orphans').checked = S.orphans; $('people').checked = S.people; $('knowledge').checked = S.knowledge;
+$('allsim').checked = !!S.allSim; $('chosen').checked = S.chosen !== false; $('orphans').checked = S.orphans; $('people').checked = S.people; $('knowledge').checked = S.knowledge;
 $('panel').style.display = S.panel ? 'block' : 'none';
 syncSliders();
 load();
