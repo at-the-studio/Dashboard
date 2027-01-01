@@ -119,6 +119,19 @@
   body.embed #eView #eCtl .er{font-size:12px;line-height:1.3}
   body.nohud #eView #eCtl{opacity:0}
   #eRecenter{display:none}
+  /* looks panel (2026-12-31): switch looks, expand and dim with the mouse; H hides it with the rest of the text */
+  #looks{position:fixed;z-index:8;right:26px;top:120px;width:172px;background:rgba(4,12,24,.78);border:1px solid rgba(67,243,255,.4);color:var(--ink);
+         font:12px 'Share Tech Mono',monospace;letter-spacing:.04em;transition:opacity .5s}
+  body.embed #looks{position:absolute;top:52px;right:10px;background:rgba(28,74,20,.85);border:2px solid #0b2a10;box-shadow:0 0 0 1px #c9ffb8;color:#eaffde}
+  body.nohud #looks{opacity:0;pointer-events:none}
+  #looks button{all:unset;box-sizing:border-box;cursor:pointer;padding:5px 10px}
+  #looks button:hover,#looks button:focus-visible{background:rgba(255,255,255,.16)}
+  #looks #lkHead{width:100%;display:flex;justify-content:space-between;font-size:13px}
+  #looks #lkBody{display:none}#looks.open #lkBody{display:block}
+  #looks .lk{display:block;width:100%}#looks .lk.on{background:rgba(255,255,255,.22);color:#fff}
+  #looks .adj{display:flex;align-items:center;justify-content:space-between;border-top:1px solid rgba(255,255,255,.2);padding-left:10px}
+  #looks .adj button{font-size:16px;padding:3px 11px}
+  @media (max-width:700px){#looks{top:60px;right:10px}}
   body.embed #eRecenter{display:block;position:absolute;top:10px;right:10px;z-index:5;cursor:pointer;font-size:13px;padding:6px 12px;pointer-events:auto}
   body.embed #eRecenter:hover{background:rgba(48,110,36,.95)}
   body.embed #eLeft .ebox{padding:7px 10px}
@@ -167,6 +180,28 @@
   @media (max-width:700px){body.embed #eCol{width:170px;gap:8px}#eTitle .n{font-size:18px}#eTitle .s{font-size:12px}
     .ebox .eh{font-size:15px}.ebox .er,.ebox .ev,body.embed #key,body.embed #feed{font-size:11px}body.embed #clock{font-size:18px}
     body.embed #eCtl{display:none}body.embed #eLeft{display:none}body.embed #eView{left:8px;top:8px;right:8px;bottom:8px}}
+  /* WHAT YOU ARE SEEING (2026-12-31, Myra: "i want it to tell people what is happening ... i want it to look like what it is").
+     Stays on when H hides the boxes, because that's the party view. N hides it. */
+  #tell{position:fixed;z-index:6;left:26px;right:220px;top:130px;pointer-events:none;font-family:'Share Tech Mono',monospace;color:#eaf6ff;
+        display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 28px;align-items:start;text-shadow:0 0 4px #000,0 0 10px #000,0 1px 2px #000}
+  body.nohud #tell{top:20px}
+  body.embed #tell{position:absolute;left:16px;right:204px;top:12px}
+  #tell .w1{font-family:Orbitron,sans-serif;font-weight:900;font-size:21px;letter-spacing:.06em;text-transform:uppercase}
+  #tell .w1 em{font-style:normal;font-size:11px;letter-spacing:.14em;color:#ff5a6e;margin-left:10px;white-space:nowrap}
+  #tell.off .w1 em{color:#8a94a6}
+  #tell .w2{font-size:13px;line-height:1.35;margin-top:3px}
+  #tell .w3{font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:#a9bdd4;line-height:1.4}
+  #tell .w4{font-family:Orbitron,sans-serif;font-weight:700;font-size:18px;line-height:1.25;overflow-wrap:anywhere}
+  #tell .w5{font-size:13px;line-height:1.35;margin-top:3px;color:#ffd0f4;overflow-wrap:anywhere}#tell .w5:empty{display:none}
+  .alab,.mtag{position:absolute;left:0;top:0;z-index:5;pointer-events:none;white-space:nowrap;font:12px 'Share Tech Mono',monospace;letter-spacing:.03em;
+        text-shadow:0 0 3px #000,0 0 7px #000,0 1px 2px #000;will-change:transform}
+  .alab{opacity:.9}.alab.on{opacity:1;font-size:16px;font-weight:700;color:#fff!important}
+  .mtag{color:#fff;opacity:0;transition:opacity .6s;background:rgba(0,0,0,.6);border-left:2px solid #ffe9a8;padding:2px 7px;font-size:13px}.mtag.on{opacity:1}
+  #mkey{display:none;position:fixed;left:26px;right:26px;bottom:20px;z-index:6;pointer-events:none;justify-content:center;flex-wrap:wrap;gap:0 18px;font:12px/1.55 'Share Tech Mono',monospace;color:#eaf6ff;text-shadow:0 0 4px #000,0 0 8px #000}
+  body.embed #mkey{position:absolute;left:16px;right:16px;bottom:10px}body.nohud #mkey{display:flex}
+  #mkey i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px}
+  body.notell #tell,body.notell .alab,body.notell .mtag,body.notell #mkey{display:none}
+  @media (max-width:700px){#tell .w1{font-size:15px}#tell .w2{font-size:12px}#tell .w4{font-size:14px}.alab{font-size:10px}#mkey{display:none!important}}
 </style></head><body>
 
 <div id="boot"><div class="t">INITIALIZING MEMORY CORE</div><div class="line"><div id="bootbar"></div></div><div class="msg" id="bootmsg">linking to archive&hellip;</div></div>
@@ -209,7 +244,7 @@
     <button id="eRecenter" class="ebox" title="fly back to the brain (R)">&#8634; recenter</button>
     <div id="eCtl" class="ebox"><div class="eh">controls:</div>
       <div class="er">click+drag &middot; rotate</div><div class="er">scroll &middot; zoom</div><div class="er">right-click+drag &middot; move</div>
-      <div class="er">space &middot; stop / start spin</div><div class="er">F &middot; fullscreen</div><div class="er">H &middot; hide / show text</div><div class="er">R &middot; recenter</div><div class="er">&uarr; / &darr; &middot; spread out / in</div></div>
+      <div class="er">space &middot; stop / start spin</div><div class="er">F &middot; fullscreen</div><div class="er">H &middot; hide / show boxes</div><div class="er">N &middot; hide / show names</div><div class="er">R &middot; recenter</div><div class="er">&uarr; / &darr; &middot; spread out / in</div><div class="er">&larr; / &rarr; &middot; party look</div><div class="er">1 / 2 &middot; dim / brighten effects</div></div>
 </div>
 <div id="trace"></div>
 <button id="back">&#9666; 2D map</button>
@@ -348,7 +383,7 @@ renderer.setSize(VW(), VH());
 renderer.setClearColor(0x000000, 1);   // pure black space (Myra 2026-11-25)
 (EMBED ? $('eView') : document.body).appendChild(renderer.domElement);
 const scene = new THREE.Scene();
-// Spread (Myra 2026-11-25): up/down arrows scale this group, so the memories move apart or together; stars stay put
+// Spread (Myra 2026-11-25): up/down arrows move the memories apart or together; stars stay put (see applySpread)
 const brain = new THREE.Group(); scene.add(brain);
 let spread = 1, spreadT = 1;
 scene.fog = new THREE.FogExp2(0x000000, 0.0021);
@@ -368,7 +403,8 @@ const U = {uTime: {value: 0}, uIntro: {value: 0}, uScale: {value: VH() * 0.5 * r
            uBass: {value: 0}, uLoud: {value: 0},   // party music (2026-11-23), 0 when nothing plays
            // music looks (2026-12-03): these defaults ARE the original look; musicTick moves them only while music plays
            uShockK: {value: 0.9}, uShockW: {value: 6.0}, uShockV: {value: 42.0}, uBassK: {value: 0.4}, uLinkK: {value: 0}, uRunDur: {value: 1.8}, uBurstMin: {value: 0}, uBurstLin: {value: 0},
-           uTint: {value: new THREE.Vector3(1, 1, 1)}, uTintK: {value: 0}};
+           uTint: {value: new THREE.Vector3(1, 1, 1)}, uTintK: {value: 0},
+           uTwist: {value: 0}, uTideA: {value: 0}, uTideP: {value: 0}, uBR: {value: SCENE_R * FIT}, uAurK: {value: 0}, uAurP: {value: 0}};
 
 const col = new Float32Array(CAP * 3), size = new Float32Array(CAP), phase = new Float32Array(CAP),
       delay = new Float32Array(CAP), aidx = new Float32Array(CAP), lit = new Float32Array(CAP).fill(1);
@@ -416,7 +452,27 @@ ng.setAttribute('aFlash', new THREE.BufferAttribute(aFlash, 1));
 ng.setAttribute('aAmp', new THREE.BufferAttribute(aAmp, 1));
 ng.setAttribute('aBorn', new THREE.BufferAttribute(aBorn, 1));
 ng.setDrawRange(0, N0);
-const INTRO_GLSL = `
+// BEND_GLSL (2026-12-31): the two looks that move the cloud's SHAPE. uTwist winds the middle round further than the
+// edge (Whirlpool), uTideA lifts it in slow swells (Tide). Both 0 = untouched. Everything drawn on the brain uses it,
+// so memories, lines and the light on them always move together.
+const BEND_GLSL = `
+  uniform float uTwist, uTideA, uTideP, uBR;
+  vec3 bend(vec3 p) {
+    float r = length(p.xz) / uBR;
+    float a = uTwist * (1.0 - smoothstep(0.0, 1.25, r)), c = cos(a), s = sin(a);
+    p.xz = vec2(c * p.x + s * p.z, c * p.z - s * p.x);
+    vec2 q = p.xz / uBR;
+    p.y += uTideA * (0.65 * sin(q.x * 3.6 + q.y * 1.3 - uTideP) + 0.35 * sin(q.y * 4.4 - q.x * 1.7 - uTideP * 0.7));
+    return p;
+  }`;
+// AURORA_GLSL: soft curtains of colour that drift through him. uAurK = how much (0 = his normal colours).
+const AURORA_GLSL = `
+  uniform float uAurK, uAurP;
+  float auroraBand(vec3 p) { vec3 q = p / uBR;
+    return 0.5 + 0.5 * sin(q.x * 3.2 + 0.9 * sin(q.y * 2.3 + uAurP * 0.6) + 0.7 * sin(q.z * 2.0 - uAurP * 0.4) - uAurP); }
+  vec3 auroraCol(vec3 p) { vec3 q = p / uBR; float h = 0.5 + 0.5 * sin(q.y * 3.4 + q.x * 2.6 + q.z * 1.5 + uAurP * 0.5);
+    return h < 0.5 ? mix(vec3(0.10, 1.0, 0.55), vec3(0.10, 0.75, 1.0), h * 2.0) : mix(vec3(0.10, 0.75, 1.0), vec3(0.85, 0.25, 1.0), h * 2.0 - 1.0); }`;
+const INTRO_GLSL = BEND_GLSL + AURORA_GLSL + `
   uniform float uIntro;
   vec3 introPos(vec3 p, float d) {
     float t = clamp((uIntro - d) / 0.45, 0.0, 1.0);
@@ -433,6 +489,7 @@ const nodeMat = new THREE.ShaderMaterial({
     void main() {
       vec3 p = introPos(position, aDelay);
       p += uWob * vec3(sin(uTw * 0.7 + aPhase), cos(uTw * 0.53 + aPhase * 1.3), sin(uTw * 0.61 + aPhase * 0.7));
+      vec3 home = p; p = bend(p);
       float fl = uTime >= aFlash ? aAmp * exp(-(uTime - aFlash) * 1.1) : 0.0;
       float bk = 1.0;
       if (aBorn > -1000.0) { float ba = uTime - aBorn; bk = smoothstep(0.0, 1.2, ba); fl = max(fl, ba >= 0.0 ? 1.3 * exp(-ba * 0.55) : 0.0); }
@@ -449,6 +506,7 @@ const nodeMat = new THREE.ShaderMaterial({
       vA = smoothstep(aDelay, aDelay + 0.08, uIntro) * dimF * (hov > 1.0 ? 1.0 : mix(aDens, 1.0, uFocus * aLit));
       vA = max(vA, min(1.0, fl) * smoothstep(0.9, 1.0, uIntro)) * bk;
       vA = min(1.0, vA * (1.0 + 0.7 * uLoud));
+      if (uAurK > 0.0) { float au = auroraBand(home); vA *= mix(1.0, 0.5 + 0.7 * au, uAurK); }   // brightness only: a dot's colour says what kind of memory it is
     }`,
   fragmentShader: `
     varying vec3 vCol; varying float vA;
@@ -510,12 +568,13 @@ const linkMat = new THREE.ShaderMaterial({
     uniform float uFocus, uTime, uLinkK, uRunDur; attribute vec3 aColor; attribute float aDelay, aLit, aDens, aFlash, aBorn, aRun, aEndS, aRunD;
     varying vec3 vCol; varying float vA, vS, vK, vD;
     void main() {
-      vec3 p = introPos(position, aDelay);
+      vec3 home = introPos(position, aDelay), p = bend(home);
       gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
       float fl = uTime >= aFlash ? exp(-(uTime - aFlash) * 0.9) : 0.0;
       float bk = aBorn > -1000.0 ? smoothstep(0.0, 1.5, uTime - aBorn) : 1.0;
       vCol = mix(aColor, vec3(1.0), fl * 0.35) * (1.0 + 2.0 * fl);
       vA = (smoothstep(0.55, 1.0, uIntro) * mix(0.075 * aDens, mix(0.02 * aDens, 0.9, aLit), uFocus) * (1.0 + uLinkK) + 0.5 * fl) * bk;   // uLinkK: Drift brightens the lines (0 = original)
+      if (uAurK > 0.0) { float au = auroraBand(home); vCol = mix(vCol, auroraCol(home) * 0.55, 0.9 * uAurK); vA *= mix(1.0, 0.12 + 1.2 * au * au, uAurK); }
       vS = aEndS; vK = (uTime - aRun) / aRunD; vD = aRunD;
     }`,
   // a run of light: an eased head slides from one end of the line to the other, with a long soft tail
@@ -558,12 +617,12 @@ pg.setAttribute('aPhase', new THREE.BufferAttribute(pph, 1));
 pg.setAttribute('aSpeed', new THREE.BufferAttribute(psp, 1));
 const pulseMat = new THREE.ShaderMaterial({
   uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-  vertexShader: `
+  vertexShader: BEND_GLSL + `
     uniform float uPc, uIntro, uScale, uFocus; attribute vec3 aEnd, aColor; attribute float aPhase, aSpeed;
     varying vec3 vCol; varying float vA;
     void main() {
       float t = fract(uPc * aSpeed + aPhase);
-      vec4 mv = modelViewMatrix * vec4(mix(position, aEnd, t), 1.0);
+      vec4 mv = modelViewMatrix * vec4(mix(bend(position), bend(aEnd), t), 1.0);
       gl_PointSize = 2.4 * uScale / -mv.z;
       gl_Position = projectionMatrix * mv;
       vCol = aColor; vA = smoothstep(0.85, 1.0, uIntro) * sin(t * 3.14159) * (1.0 - 0.8 * uFocus);
@@ -585,13 +644,13 @@ bg.setAttribute('aT0', new THREE.BufferAttribute(bt0, 1));
 bg.setAttribute('aDur', new THREE.BufferAttribute(bdur, 1));
 const burstMat = new THREE.ShaderMaterial({
   uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-  vertexShader: `
+  vertexShader: BEND_GLSL + `
     uniform float uTime, uScale, uBurstMin, uBurstLin; attribute vec3 aEnd, aColor; attribute float aT0, aDur; varying vec3 vCol; varying float vA;
     void main() {
       float k = (uTime - aT0) / aDur;
       if (k < 0.0 || k > 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; vA = 0.0; vCol = vec3(0.0); return; }
       float e = mix(k * k * (3.0 - 2.0 * k), k, uBurstLin);   // uBurstLin 1 = steady pace (Drift's chained streams)
-      vec4 mv = modelViewMatrix * vec4(mix(position, aEnd, e), 1.0);
+      vec4 mv = modelViewMatrix * vec4(mix(bend(position), bend(aEnd), e), 1.0);
       gl_PointSize = max(4.4 * uScale / -mv.z, uBurstMin);   // uBurstMin: Drift keeps its sparks visible when zoomed out (0 = original)
       gl_Position = projectionMatrix * mv;
       vCol = aColor; vA = sin(k * 3.14159);
@@ -648,37 +707,126 @@ const ACT = {web: ['web', 'web search', '#22e4ff'], moltbook: ['moltbook', 'on m
              p2pclaw: ['p2pclaw', 'on p2pclaw', '#9a6bff'], research: ['research', 'paper research', '#19d3b0'],
              making: ['making', 'making things', '#ffb000'], own: ['on his own', 'out on his own', '#a8b8ff'],
              self_note: ['self-notes', 'self-note', '#d0d0d0'], dreaming: ['dreaming', 'dreaming', '#7a4dff'],
-             voice: ['voice', 'speaking aloud', '#8affc1'], party: ['party', 'listening party', '#ff6f91'],
+             voice: ['voice', 'speaking aloud', '#8affc1'], party: ['party', 'listen party', '#ff6f91'],
              hearing: ['hearing', 'listening', '#8fd0ff'], sight: ['sight', 'seeing an image', '#ffee33']};
 const ACT_ORDER = ['web', 'moltbook', 'p2pclaw', 'research', 'making', 'own', 'self_note', 'dreaming', 'voice', 'party', 'hearing', 'sight'];
-const AR = SCENE_R * 1.22, actPos = {}, actIdx = {};
+// The 12 activity lights (2026-12-31, Myra: "it should expand with the view and i am always moving the view around").
+// They used to sit at fixed spots 122 units out, which is inside Lang's 2.25x brain, so nobody could see them. Now the
+// circle is laid out on the SCREEN every frame: just outside his brain, and when he is bigger than the view it
+// stretches along the view's edge instead. Gold (making things) is always at the top, then clockwise in ACT_ORDER.
+const actPos = {}, actIdx = {};
 const apos = new Float32Array(ACT_ORDER.length * 3), acol = new Float32Array(ACT_ORDER.length * 3),
       aft = new Float32Array(ACT_ORDER.length).fill(-1e4);
 ACT_ORDER.forEach((k, i) => {
-  const a = i / ACT_ORDER.length * 6.283 - 1.571, p = [Math.cos(a) * AR, 0, Math.sin(a) * AR];
-  actPos[k] = p; actIdx[k] = i; apos.set(p, i * 3);
+  actPos[k] = [0, 0, 0]; actIdx[k] = i;
   tmpC.set(ACT[k][2]); acol.set([tmpC.r, tmpC.g, tmpC.b], i * 3);
 });
 const ag = new THREE.BufferGeometry();
-ag.setAttribute('position', new THREE.BufferAttribute(apos, 3));
+ag.setAttribute('position', new THREE.BufferAttribute(apos, 3));   // x, y on screen (-1..1), not a place in the world
 ag.setAttribute('aColor', new THREE.BufferAttribute(acol, 3));
 ag.setAttribute('aT', new THREE.BufferAttribute(aft, 1));
 const actMat = new THREE.ShaderMaterial({
-  uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  uniforms: U, transparent: true, depthWrite: false, depthTest: false,   // normal blending: stays readable over bright memories
   vertexShader: `
-    uniform float uTime, uScale, uIntro; attribute vec3 aColor; attribute float aT; varying vec3 vCol; varying float vA;
+    uniform float uTime, uScale, uIntro; attribute vec3 aColor; attribute float aT; varying vec3 vCol; varying float vA, vF;
     void main() {
-      vec4 mv = modelViewMatrix * vec4(position, 1.0);
-      float f = uTime >= aT ? exp(-(uTime - aT) * 0.7) : 0.0;
-      gl_PointSize = (5.0 + 10.0 * f) * uScale / -mv.z;
-      gl_Position = projectionMatrix * mv;
-      vCol = aColor * (1.0 + 1.5 * f); vA = smoothstep(0.9, 1.3, uIntro) * (0.45 + 0.55 * f);
+      float f = uTime >= aT ? exp(-(uTime - aT) * 0.5) : 0.0;
+      gl_PointSize = (0.042 + 0.13 * f) * uScale;
+      gl_Position = vec4(position.xy, 0.0, 1.0);
+      vCol = aColor; vF = f; vA = smoothstep(0.9, 1.3, uIntro);
     }`,
-  fragmentShader: `varying vec3 vCol; varying float vA;
+  fragmentShader: `varying vec3 vCol; varying float vA, vF;
     void main() { float d = length(gl_PointCoord - 0.5) * 2.0; if (d > 1.0) discard;
-                  gl_FragColor = vec4(vCol * (0.5 + 0.9 * pow(1.0 - d, 5.0)), pow(1.0 - d, 1.8) * vA); }`
+                  float core = 1.0 - smoothstep(0.26, 0.42, d), halo = pow(1.0 - d, 2.0);
+                  gl_FragColor = vec4(mix(vCol * (0.75 + 0.6 * vF), vec3(1.0), 0.6 * vF * core), (core * (0.7 + 0.3 * vF) + halo * (0.25 + 0.6 * vF)) * vA); }`
 });
-{ const o = new THREE.Points(ag, actMat); o.frustumCulled = false; brain.add(o); }
+{ const o = new THREE.Points(ag, actMat); o.frustumCulled = false; o.renderOrder = 10; scene.add(o); }
+// names on the lights, in plain words. Only for a bot that really reports what it does (Sydney doesn't yet).
+const ACT_NAME = {web: 'searching the web', moltbook: 'on Moltbook, a site for AIs', p2pclaw: 'on p2pclaw with other AIs', research: 'reading + writing papers',
+                  making: 'making something', own: 'doing his own thing', self_note: 'writing himself a note', dreaming: 'dreaming',
+                  voice: 'speaking out loud', party: 'at the Listen Party', hearing: 'listening to audio', sight: 'looking at a picture'};
+const stage = EMBED ? $('eView') : document.body;
+const actLab = BOT !== 'lang' ? [] : ACT_ORDER.map(k => { const e = document.createElement('div'); e.className = 'alab'; e.style.color = '#' + new THREE.Color(ACT[k][2]).lerp(new THREE.Color('#ffffff'), 0.35).getHexString(); e.textContent = ACT_NAME[k]; stage.appendChild(e); return e; });
+const actV = new THREE.Vector3(); let actInset = 0, actTop = 0, actInsetAt = -1e9;
+function layoutLights(now) {
+  const W = VW(), H = VH();
+  if (now - actInsetAt > 500) {   // keep clear of the controls strip at the bottom of the box, when it's showing
+    actInsetAt = now; actInset = EMBED && !document.body.classList.contains('nohud') ? $('eCtl').offsetHeight + 6 : mkey.offsetHeight + 4;   // (or the colour key, in the H view)
+    actTop = document.body.classList.contains('notell') ? 0 : Math.min(H * 0.3, tell.offsetTop + tell.offsetHeight);   // and of the words at the top
+  }
+  const f = H / 2 / Math.tan(camera.fov * Math.PI / 360), R = U.uBR.value * 1.07;
+  camera.updateMatrixWorld();
+  actV.set(0, 0, 0).applyMatrix4(camera.matrixWorldInverse);
+  const d = actV.length(), ahead = Math.max(-actV.z, 1), least = 0.16 * H, rad = d > R * 1.02 ? Math.max(least, f * R / Math.sqrt(d * d - R * R)) : 1e5;
+  const px = actV.x / ahead * f, py = actV.y / ahead * f;
+  const m = 0.045 * H;
+  // one axis at a time: his circle, cut to what fits in the view, never smaller than `least`
+  const fit = (c, lo, hi) => { let a = Math.max(lo, Math.min(c - rad, hi - 2 * least)), b = Math.min(hi, Math.max(c + rad, a + 2 * least)); return [(a + b) / 2, (b - a) / 2]; };
+  const [ex, rx] = fit(px, -W / 2 + m, W / 2 - m), [ey, ry] = fit(py, -H / 2 + m + actInset, H / 2 - m - actTop);
+  const n = ACT_ORDER.length, top = actIdx.making;
+  for (let i = 0; i < n; i++) {
+    const a = (i - top) / n * 2 * Math.PI, x = (ex + Math.sin(a) * rx) / (W / 2), y = (ey + Math.cos(a) * ry) / (H / 2);
+    apos[i * 3] = x; apos[i * 3 + 1] = y;
+    const lab = actLab[i];
+    if (lab) {
+      const sx = (x + 1) * W / 2, sy = (1 - y) * H / 2, sn = Math.sin(a), g = 0.03 * H * 0.5 + 6;
+      // beside the dot: outside the circle when there's room for the words, inside when the circle is at the view's edge
+      const room = ex + rx + 210 < W / 2 && ex - rx - 210 > -W / 2, out = room || Math.abs(sn) < 0.6, up = (Math.cos(a) > 0) === room;
+      lab.style.transform = Math.abs(sn) < 0.1 ? `translate(${sx}px,${sy + (up ? -g : g)}px) translate(-50%,${up ? -100 : 0}%)`
+        : `translate(${sx + ((sn > 0) === out ? g : -g)}px,${sy}px) translate(${(sn > 0) === out ? 0 : -100}%,-50%)`;
+      const on = U.uTime.value - aft[i] < 6; if (on !== lab._on) { lab._on = on; lab.classList.toggle('on', on); }
+    }
+    // the same spot in the brain's space, for the sparks that run from a light to his core
+    actV.set(x, y, 0.5).unproject(camera).sub(camera.position).normalize().multiplyScalar(Math.max(d, 40)).add(camera.position);
+    const P = actPos[ACT_ORDER[i]]; P[0] = actV.x; P[1] = actV.y; P[2] = actV.z;
+  }
+  ag.attributes.position.needsUpdate = true;
+}
+
+// 💫 HALO look: three ribbons of light around him (bass, mids, highs). Each one is a ring whose edge carries the last
+// few seconds of the song, flowing round from the front to the back. Invisible unless the look is on.
+const HALO_N = 240, HALO_S = 9, HALO_STEP = 0.08;
+const halo = new THREE.Group(); halo.visible = false; scene.add(halo);
+const halos = [['#ff4f9a', 1.06, 0.20, 0.06], ['#43f3ff', 1.20, -0.16, -0.14], ['#a47bff', 1.34, 0.10, 0.20]].map(([c, r, tx, tz]) => {
+  const ang = [], str = [];
+  for (let s = 0; s < HALO_S; s++) for (let i = 0; i < HALO_N; i++) for (const e of [i, i + 1]) { ang.push(e / HALO_N); str.push(s / (HALO_S - 1)); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(ang.length * 3), 3));
+  g.setAttribute('aAng', new THREE.BufferAttribute(new Float32Array(ang), 1)); g.setAttribute('aStr', new THREE.BufferAttribute(new Float32Array(str), 1));
+  const hist = new Float32Array(64), u = {uBR: U.uBR, uTime: U.uTime, uC: {value: new THREE.Color(c)}, uR: {value: r}, uH: {value: hist}, uOn: {value: 0}};
+  const m = new THREE.ShaderMaterial({uniforms: u, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: `uniform float uBR, uTime, uR, uH[64]; attribute float aAng, aStr; varying float vH, vS;
+      void main() { float a = aAng * 6.28318, k = (1.0 - abs(aAng * 2.0 - 1.0)) * 62.0; int i = int(floor(k));
+        float h = mix(uH[i], uH[i + 1], fract(k)); vH = h; vS = aStr;
+        float r = uBR * (uR + 0.16 * h * (aStr - 0.15) + 0.012 * sin(a * 5.0 + uTime * 0.8 + aStr * 3.0));
+        float y = uBR * (0.14 * h * sin(aStr * 3.14159 + a * 2.0) + 0.02 * sin(a * 3.0 - uTime * 0.6));
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(sin(a) * r, y, cos(a) * r, 1.0); }`,
+    fragmentShader: `uniform vec3 uC; uniform float uOn; varying float vH, vS;
+      void main() { gl_FragColor = vec4(mix(uC, vec3(1.0), 0.35 * vH), uOn * (0.10 + 0.5 * vH) * (1.0 - 0.6 * vS)); }`});
+  const o = new THREE.LineSegments(g, m); o.frustumCulled = false; o.rotation.set(tx, 0, tz); halo.add(o);
+  return {u, hist};
+});
+
+// 🚀 WARP look: streaks of starlight coming past the viewer, drawn in the camera's own space so they always fly at you
+// whichever way the view is turned.
+const WARP_N = 800, warpU = {uTrav: {value: 0}, uLen: {value: 0}, uOn: {value: 0}};
+{
+  const p = new Float32Array(WARP_N * 6), e = new Float32Array(WARP_N * 2), c = new Float32Array(WARP_N * 6);
+  for (let i = 0; i < WARP_N; i++) {
+    const a = Math.random() * 6.283, r = 40 + 620 * Math.sqrt(Math.random()), z = Math.random();
+    tmpC.set(['#cfe6ff', '#9fd0ff', '#c9b3ff', '#8ff0ff'][i % 4]);
+    for (let k = 0; k < 2; k++) { p.set([Math.cos(a) * r, Math.sin(a) * r, z], i * 6 + k * 3); c.set([tmpC.r, tmpC.g, tmpC.b], i * 6 + k * 3); e[i * 2 + k] = k; }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('aE', new THREE.BufferAttribute(e, 1)); g.setAttribute('aColor', new THREE.BufferAttribute(c, 3));
+  const m = new THREE.ShaderMaterial({uniforms: warpU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: `uniform float uTrav, uLen, uOn; attribute float aE; attribute vec3 aColor; varying vec3 vCol; varying float vA;
+      void main() { float k = fract(position.z + uTrav), z = -1500.0 + 1495.0 * k - aE * uLen;   // aE 1 = the tail, further away
+        gl_Position = projectionMatrix * vec4(position.xy, z, 1.0);
+        vCol = aColor; vA = uOn * smoothstep(0.0, 0.35, k) * (1.0 - smoothstep(0.93, 1.0, k)) * (1.0 - aE); }`,
+    fragmentShader: `varying vec3 vCol; varying float vA; void main() { gl_FragColor = vec4(vCol, 0.5 * vA); }`});
+  var warp = new THREE.LineSegments(g, m); warp.frustumCulled = false; warp.visible = false; warp.renderOrder = -1; scene.add(warp);
+}
 
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
@@ -742,7 +890,7 @@ function setFocus(i) {
   links.forEach((l, j) => { const v = (idx.get(l.from) === i || idx.get(l.to) === i) ? 1 : 0; llit[j * 2] = v; llit[j * 2 + 1] = v; });
   lg.attributes.aLit.needsUpdate = true;
   U.uFocus.value = 1; showTrace(i);
-  flyToward(new THREE.Vector3(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]).multiplyScalar(spread), 34);
+  flyToward(new THREE.Vector3(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]), 34);
 }
 let downAt = null;
 renderer.domElement.addEventListener('pointerdown', e => { downAt = [e.clientX, e.clientY]; });
@@ -762,10 +910,11 @@ addEventListener('keydown', e => {
   else if (e.key === 'f' || e.key === 'F') { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {}); }
   else if (e.key === 'Escape') setFocus(-1);
   else if (e.key === 'r' || e.key === 'R') recenter();
-  else if (e.key === 'ArrowUp') { spreadT = Math.min(6, spreadT * 1.2); e.preventDefault(); }
-  else if (e.key === 'ArrowDown') { spreadT = Math.max(0.3, spreadT / 1.2); e.preventDefault(); }
+  else if (e.key === 'ArrowUp') { setSpread(spreadT * 1.2); e.preventDefault(); }
+  else if (e.key === 'ArrowDown') { setSpread(spreadT / 1.2); e.preventDefault(); }
   else if (e.key === 'ArrowRight') { setLook(look + 1); e.preventDefault(); }
   else if (e.key === 'ArrowLeft') { setLook(look - 1); e.preventDefault(); }
+  else if (e.key === 'n' || e.key === 'N') document.body.classList.toggle('notell');   // names + plain-words text on / off
   else if (e.key === '1') setFx(fx - 0.1);   // effects dimmer (music only): 1 down, 2 up
   else if (e.key === '2') setFx(fx + 0.1);
 });
@@ -774,6 +923,44 @@ addEventListener('resize', () => {
   renderer.setSize(VW(), VH()); composer.setSize(VW(), VH());
   U.uScale.value = VH() * 0.5 * renderer.getPixelRatio();
 });
+
+// EXPAND (2026-12-31, Myra: "it doesnt seem like it expands it just gets closer"). It used to scale the whole brain evenly,
+// and something that grows evenly looks exactly like the camera moving in. Now the memories are sorted into
+// neighbourhoods: those move apart from each other a lot, the memories inside one only a little, so real gaps open up
+// between them, and the camera backs off part of the way so the wider brain stays in view.
+const pos0 = pos.slice(), hood = new Int16Array(CAP), HOODS = Math.min(26, mem.length), hoodC = new Float32Array(HOODS * 3);
+{
+  const d2 = (i, h) => (pos0[i * 3] - hoodC[h * 3]) ** 2 + (pos0[i * 3 + 1] - hoodC[h * 3 + 1]) ** 2 + (pos0[i * 3 + 2] - hoodC[h * 3 + 2]) ** 2;
+  for (let h = 0; h < HOODS; h++) { const i = Math.floor((h + 0.5) * mem.length / HOODS); hoodC.set(pos0.subarray(i * 3, i * 3 + 3), h * 3); }
+  for (let round = 0; round < 9; round++) {
+    const sum = new Float64Array(HOODS * 4);
+    for (let i = 0; i < mem.length; i++) {
+      let b = 0, bd = Infinity; for (let h = 0; h < HOODS; h++) { const d = d2(i, h); if (d < bd) { bd = d; b = h; } }
+      hood[i] = b; for (let k = 0; k < 3; k++) sum[b * 4 + k] += pos0[i * 3 + k]; sum[b * 4 + 3]++;
+    }
+    for (let h = 0; h < HOODS; h++) if (sum[h * 4 + 3]) for (let k = 0; k < 3; k++) hoodC[h * 3 + k] = sum[h * 4 + k] / sum[h * 4 + 3];
+  }
+}
+let grown = 1;   // how much wider he is now than at spread 1
+const place = i => { const h = hood[i] * 3, inner = Math.pow(spread, 0.35);
+  for (let k = 0; k < 3; k++) pos[i * 3 + k] = hoodC[h + k] * spread + (pos0[i * 3 + k] - hoodC[h + k]) * inner; };
+const meanR = () => { let s = 0; for (let i = 0; i < N0; i++) s += Math.hypot(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]); return s / N0; };
+const meanR0 = meanR();
+function applySpread() {
+  for (let i = 0; i < mem.length; i++) place(i);
+  links.forEach((l, j) => { const a = idx.get(l.from) * 3, b = idx.get(l.to) * 3;
+    for (let k = 0; k < 3; k++) { lpos[j * 6 + k] = pos[a + k]; lpos[j * 6 + 3 + k] = pos[b + k]; } });
+  strong.forEach(([j], i) => { for (let k = 0; k < 3; k++) { pa[i * 3 + k] = lpos[j * 6 + k]; pb[i * 3 + k] = lpos[j * 6 + 3 + k]; } });
+  for (const at of [ng.attributes.position, lg.attributes.position, pg.attributes.position, pg.attributes.aEnd]) at.needsUpdate = true;
+  const was = grown; grown = meanR() / meanR0;
+  U.uBR.value = SCENE_R * FIT * grown;
+  grid.position.y = -SCENE_R * 1.25 * FIT * grown; grid.scale.setScalar(grown);
+  if (flyT >= 1) {   // back the camera off part of the way
+    const off = camera.position.clone().sub(controls.target).multiplyScalar(Math.pow(grown / was, 0.7));
+    controls.target.multiplyScalar(grown / was); camera.position.copy(controls.target).add(off);
+  }
+}
+function setSpread(v) { spreadT = clamp(v, 0.3, 6); }
 
 let nDirty = false, lDirty = false, bDirty = false, geomDirty = false, bi = 0;
 const P = i => [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]];
@@ -813,7 +1000,7 @@ function addBorn(b, animate) {
   const nb = (near || []).map(x => idx.get(x)).filter(x => x !== undefined);
   let p;
   if (nb.length) {
-    p = [0, 0, 0]; nb.forEach(j => { p[0] += pos[j * 3]; p[1] += pos[j * 3 + 1]; p[2] += pos[j * 3 + 2]; });
+    p = [0, 0, 0]; nb.forEach(j => { p[0] += pos0[j * 3]; p[1] += pos0[j * 3 + 1]; p[2] += pos0[j * 3 + 2]; });
     p = p.map(v => v / nb.length + (rnd() - 0.5) * 6);
   } else {
     const u = rnd() * 2 - 1, th = rnd() * 6.283, q = Math.sqrt(1 - u * u), r = SCENE_R * 0.85;
@@ -822,7 +1009,9 @@ function addBorn(b, animate) {
   const tn = titleOf[id];
   mem.push({id, node_type: type, title: tn ? tn.title : '', label: tn ? tn.label : ''});
   idx.set(id, i); IMP[id] = imp; nbrs.push([]); nodeLinks.push([]);
-  pos.set(p, i * 3);
+  pos0.set(p, i * 3);   // where it sits at spread 1; place() puts it where the current spread wants it
+  { let b = 0, bd = Infinity; for (let h = 0; h < HOODS; h++) { const d = Math.hypot(p[0] - hoodC[h * 3], p[1] - hoodC[h * 3 + 1], p[2] - hoodC[h * 3 + 2]); if (d < bd) { bd = d; b = h; } } hood[i] = b; }
+  place(i);
   aBorn[i] = animate ? t : -1e4;
   styleNode(mem[i], i); delay[i] = 0; dens[i] = 0.6;
   for (const j of nb) {
@@ -833,7 +1022,7 @@ function addBorn(b, animate) {
     if (animate) burst(P(j), P(i), t, 1.1, nodeCol(j, 0.5));
   }
   size[i] = 1.1 + 4.6 * Math.pow(impK(mem[i]), 1.3) + Math.min(1.2, 0.18 * Math.log2(1 + nb.length));
-  if (animate && type === 'state_event') { U.uShockP.value.set(p[0], p[1], p[2]); U.uShockT.value = t; }
+  if (animate && type === 'state_event') { U.uShockP.value.set(...P(i)); U.uShockT.value = t; }
   ng.setDrawRange(0, mem.length); lg.setDrawRange(0, links.length * 2);
   nDirty = lDirty = true; geomDirty = true;
   $('sMem').textContent = mem.length.toLocaleString(); $('sLinks').textContent = links.length.toLocaleString();
@@ -856,9 +1045,60 @@ function feed(epoch, txt, color) {
   feedLines.length = Math.min(feedLines.length, EMBED ? 14 : 5);   // embed: bigger Activity box shows more history (Myra 2026-11-25)
   $('feed').innerHTML = feedLines.map((f, k) => `<div style="color:${f.color};opacity:${(1 - k * (EMBED ? 0.05 : 0.17)).toFixed(2)}">${f.txt}</div>`).join('');
 }
+// 🗣 WHAT YOU ARE SEEING. Plain words for someone who has never heard of him. Every line comes from a real event in the
+// live file (or the song Lang publishes); nothing is made up to fill a gap. It says only WHAT KIND of thing happened:
+// no memory text, names, dates or ids, and the live file doesn't hold any.
+const WHO = BOT === 'lang' ? {n: 'Lang', he: 'he', his: 'his'} : {n: BOT[0].toUpperCase() + BOT.slice(1), he: 'she', his: 'her'};
+const tell = document.createElement('div'); tell.id = 'tell';
+tell.innerHTML = `<div><div class="w1">${esc(WHO.n)}'s mind<em></em></div><div class="w2"></div></div><div><div class="w3"></div><div class="w4"></div><div class="w5"></div></div>`;
+stage.appendChild(tell);
+const mkey = document.createElement('div'); mkey.id = 'mkey';
+mkey.innerHTML = '<div>each dot is a memory:</div>' + [['#ffd84a', 'small moment'], ['#2f7bff', 'ordinary moment'], ['#3dff7a', 'big moment'], ['#ffb3e0', 'feeling'],
+  ['#b77bff', 'something ' + WHO.he + ' made or wrote'], ['#ffffff', 'belief or value']].map(([c, t]) => `<div><i style="background:${c}"></i>${t}</div>`).join('');
+stage.appendChild(mkey);
+const KIND = {event: 'something that happened', state_event: 'a change of mood', emotion: 'a feeling', journal: 'a journal entry', creation: 'something ' + WHO.he + ' made',
+  weekly_reflection: 'a look back at the week', belief: 'a belief', value: 'a value', ethic: 'a belief', reflection: 'a thought', insight: 'a realization',
+  conversation: 'a conversation', relationship: 'someone ' + WHO.he + ' knows', dream: 'a dream', milestone: 'a milestone'};
+const kindOf = t => KIND[String(t || '').toLowerCase()] || 'a memory';
+let said = null, liveOk = true, liveStamp = 0, liveSeen = Date.now(), previewT = -1e9;
+const say = (epoch, now, past, color) => { said = {epoch, now, past, color, shown: Date.now()}; };
+const ago = s => s < 90 ? Math.max(1, Math.round(s)) + ' seconds ago' : s < 5400 ? Math.round(s / 60) + ' min ago' : 'over an hour ago';
+const putText = (q, t) => { const e = tell.querySelector(q); if (e.textContent !== t) e.textContent = t; };
+function tellTick() {
+  const ok = liveOk && Date.now() - liveSeen < 180000;
+  tell.classList.toggle('off', !ok); putText('.w1 em', ok ? '\u25CF LIVE' : 'live feed offline');
+  putText('.w2', `${WHO.n} is an AI. Every dot is one of ${WHO.his} real memories (${mem.length.toLocaleString()} here). When ${WHO.he} thinks, you see it here.`);
+  if (said) {
+    const age = Math.max(0, Date.now() / 1000 - skew - said.epoch), fresh = age < 60 && Date.now() - said.shown < 9000;
+    putText('.w3', fresh ? 'right now' : 'last thing ' + WHO.he + ' did, ' + ago(age)); putText('.w4', fresh ? said.now : said.past);
+    tell.querySelector('.w4').style.color = fresh ? said.color : '#c4d2e2';
+  } else { putText('.w3', 'right now'); putText('.w4', ok ? 'quiet, waiting for something to happen' : ''); }
+  const sg = music && music.state === 'playing' && music.song;
+  putText('.w5', sg && (sg.title || sg.artist) ? `\u266B now playing: ${sg.title || 'a song'}${sg.artist ? ' by ' + sg.artist : ''}. ${WHO.n}'s mind is moving to this song.`
+    : performance.now() - previewT < 20000 ? 'look preview: this beat is pretend, no song is playing' : '');
+}
+// little tags on the memories being used right now: the kind of memory only
+const mtags = Array.from({length: 5}, () => { const e = document.createElement('div'); e.className = 'mtag'; stage.appendChild(e); return {e, i: -1, until: 0}; });
+let mtagN = 0;
+function tagMemory(i, txt) { const T = mtags[mtagN++ % mtags.length]; T.i = i; T.until = U.uTime.value + 7; T.e.textContent = txt; T.e.classList.add('on'); }
+const tagV = new THREE.Vector3();
+function tagTick() {
+  for (const T of mtags) {
+    if (T.i < 0) continue;
+    if (U.uTime.value > T.until) { T.e.classList.remove('on'); if (U.uTime.value > T.until + 1) T.i = -1; }
+    // the same bend the shaders do, so a tag stays on its memory in Whirlpool and Tide
+    const R = U.uBR.value, x = pos[T.i * 3], z = pos[T.i * 3 + 2], k = Math.min(1, Math.hypot(x, z) / R / 1.25), a = U.uTwist.value * (1 - k * k * (3 - 2 * k)), c = Math.cos(a), s = Math.sin(a);
+    const bx = c * x + s * z, bz = c * z - s * x, qx = bx / R, qz = bz / R, ph = U.uTideP.value;
+    tagV.set(bx, pos[T.i * 3 + 1] + U.uTideA.value * (0.65 * Math.sin(qx * 3.6 + qz * 1.3 - ph) + 0.35 * Math.sin(qz * 4.4 - qx * 1.7 - ph * 0.7)), bz).project(camera);
+    const seen = tagV.z < 1 && Math.abs(tagV.x) < 0.98 && Math.abs(tagV.y) < 0.98;
+    T.e.style.visibility = seen ? 'visible' : 'hidden';
+    if (seen) T.e.style.transform = `translate(${(tagV.x + 1) * VW() / 2 + 10}px,${(1 - tagV.y) * VH() / 2}px) translate(${tagV.x > 0.55 ? 'calc(-100% - 20px)' : '0'},-50%)`;
+  }
+}
 const seenEv = new Set();
 let queue = [], firstLive = true, skew = 0;
 function ingest(L) {
+  liveOk = !!L; if (L && L.now !== liveStamp) { liveStamp = L.now; liveSeen = Date.now(); }
   if (!L) { if (firstLive) $('feed').innerHTML = '<div>live feed offline</div>'; firstLive = false; return; }
   const cn = Date.now() / 1000;
   if (L.now > cn + 30 || L.now < cn - 900) skew = cn - L.now - 30;
@@ -918,6 +1158,13 @@ function playAct(e) {
     r.classList.remove('pulse', 'pulseMyra', 'pulseUser'); void r.getBoundingClientRect(); r.classList.add('pulseUser');
   }, 1500);
   feed(e.t, A[1], A[2]);
+  const SAY = {web: ['searching the web', 'searched the web'], moltbook: ['on Moltbook, a social site for AIs', 'was on Moltbook, a social site for AIs'],
+    p2pclaw: ['on p2pclaw with other AIs', 'was on p2pclaw with other AIs'], research: ['working on research papers', 'worked on research papers'],
+    making: ['making something', 'made something'], own: ['chose to go do something on his own', 'chose to do something on his own'],
+    self_note: ['writing himself a note to remember', 'wrote himself a note'], dreaming: ['dreaming', 'dreamed'], voice: ['speaking out loud', 'spoke out loud'],
+    party: ['taking in the song at the Listen Party', 'took in a song at the Listen Party'], hearing: ['listening to audio someone sent', 'listened to audio someone sent'],
+    sight: ['looking at a picture', 'looked at a picture']}[e.k];
+  say(e.t, SAY[0], SAY[1], A[2]);
   // Hearing an audio file (Myra 2026-11-25: "it doesnt have to match music"): ~20 s of a pretend song in musicTick,
   // a 120 bpm beat with a wave on each kick and the brain swelling with it. The file goes to the model to describe,
   // it isn't played out loud, so there's no real timeline to follow.
@@ -926,18 +1173,21 @@ function playAct(e) {
 function play(e) {
   const t = U.uTime.value;
   if (e.kind === 'act') { playAct(e); return; }
-  if (e.kind === 'restart') { U.uShockP.value.set(0, 0, 0); U.uShockT.value = t; feed(e.t, 'restarted &middot; back online', '#ffffff'); return; }
+  if (e.kind === 'restart') { U.uShockP.value.set(0, 0, 0); U.uShockT.value = t; feed(e.t, 'restarted &middot; back online', '#ffffff'); say(e.t, 'just woke up', 'woke up', '#ffffff'); return; }
   if (e.kind === 'core') {
     U.uShockP.value.set(0, 0, 0); U.uShockT.value = t;
     const r = $('reticle'), cls = e.col ? 'pulseUser' : 'pulse';
     if (e.col) r.style.setProperty('--pc', e.col);
     r.classList.remove('pulse', 'pulseMyra', 'pulseUser'); void r.getBoundingClientRect(); r.classList.add(cls);
     feed(e.t, 'neural activity', e.col || '#4dff88');
+    say(e.t, 'answering someone', 'answered someone', e.col || '#4dff88');
     return;
   }
   if (e.kind === 'born') {
     const st = e.b[2] === 'state_event';
     addBorn(e.b, true);
+    say(e.t, st ? WHO.his + ' mood just shifted' : 'making a new memory', st ? WHO.his + ' mood shifted' : 'made a new memory', st ? '#4dff88' : '#ffd36b');
+    if (idx.has(e.b[0])) tagMemory(idx.get(e.b[0]), 'new: ' + kindOf(e.b[2]));
     feed(e.t, st ? 'state shift' : 'new memory &middot; ' + esc(String(e.b[2]).replace(/_/g, ' ')), st ? '#4dff88' : '#ffd36b');
     return;
   }
@@ -947,6 +1197,8 @@ function play(e) {
   ix.forEach((i, k) => fire(i, t + k * 0.12, strength));
   for (let k = 1; k < Math.min(ix.length, 9); k++) burst(P(ix[k - 1]), P(ix[k]), t + 0.25 + k * 0.18, 1.6, GOLD);
   feed(e.t, 'recalled memories', '#ffffff');
+  say(e.t, ix.length === 1 ? 'remembering something' : `remembering ${ix.length} things at once`, ix.length === 1 ? 'remembered something' : `remembered ${ix.length} things at once`, '#ffe9a8');
+  ix.slice(0, 4).forEach(i => tagMemory(i, 'remembering: ' + kindOf(mem[i].node_type)));
 }
 ingest(live0);
 setInterval(() => getLive().then(ingest), 15000);
@@ -995,7 +1247,7 @@ function lpTimerTick() {
   const now = Date.now() / 1000;
   let txt = '';
   if (party && now - party.start < 12 * 3600 && !(party.end_at && now > party.end_at + 1800)) {
-    txt = 'listening party <b>' + hms(now - party.start) + '</b>';
+    txt = 'listen party <b>' + hms(now - party.start) + '</b>';
     if (party.end_at && now < party.end_at) txt += ' &middot; ends in <b>' + hms(party.end_at - now) + '</b>';
     if (music && music.song) {   // the song's name under the timer (Myra 2026-12-03, title and artist)
       const sg = music.song, t = esc(sg.title || ''), a = esc(sg.artist || '');
@@ -1015,7 +1267,27 @@ const LOOKS = [
   {name: 'Spectrum', hint: 'bass red · mids green · highs blue'},
   {name: 'Storm', hint: 'highs crackle, kicks jolt the spin'},
   {name: 'Drift', hint: 'kicks push the spin, the light breathes slow'},
+  // 2026-12-31 (Myra: "i want to have more options for how it looks when i am doing lps"). All five keep what she liked in
+  // Drift: calm memories, no sparkle, light that swells and fades instead of flickering.
+  {name: 'Aurora', hint: 'curtains of colour drift along his lines'},
+  {name: 'Whirlpool', hint: 'the song winds him up, quiet lets him go'},
+  {name: 'Tide', hint: 'he rolls like the sea'},
+  {name: 'Halo', hint: 'the song runs in ribbons around him'},
+  {name: 'Warp', hint: 'flying through the stars with him'},
 ];
+// shared by the five: no halos, no fast glow, a gliding spin and lines that carry the music (the same settings as Drift)
+let amt = 0, haloAt = 0;
+function calmBase(dt, on, kickNow, push) {
+  const loud = (mLo + mMid + mHi) / 3;
+  glow += (loud - glow) * Math.min(1, dt * (loud > glow ? 2.5 : 1.2));
+  if (kickNow) dJoltT = 1;
+  dJoltT *= Math.exp(-dt * 1.5); dJolt += (dJoltT - dJolt) * Math.min(1, dt * 6);
+  spinM += ((1 + 0.8 * glow) * (1 + push * dJolt * on) - spinM) * Math.min(1, dt * 2.5);
+  controls.autoRotateSpeed *= spinM / (1 + 1.2 * mMid);
+  bloom.strength += 0.2 * glow - 0.7 * mMid;
+  U.uLoud.value = 0.3 * glow; U.uBass.value = 0; U.uBassK.value = 0; U.uShockK.value = 0;
+  holo.scale.setScalar(1 + 0.04 * glow);
+}
 const LOOK_KEY = 'lpLook_' + BOT;
 let look = 0, jolt = 0, glow = 0, spinM = 1, dJolt = 0, dJoltT = 0, lookToastT = 0;
 {
@@ -1024,11 +1296,31 @@ let look = 0, jolt = 0, glow = 0, spinM = 1, dJolt = 0, dJoltT = 0, lookToastT =
   const i = LOOKS.findIndex(L => L.name.toLowerCase() === want);
   if (i >= 0) look = i;
 }
+// looks panel: pick a look, expand, dim. With no song on, picking a look plays 20 s of the pretend beat so it can be seen.
+const looksEl = document.createElement('div'); looksEl.id = 'looks';
+looksEl.innerHTML = '<button id="lkHead"><span>look: <b id="lkName"></b></span><span id="lkArrow"></span></button><div id="lkBody">'
+  + LOOKS.map((L, i) => `<button class="lk" data-i="${i}" title="${L.hint}">${i + 1}. ${L.name}</button>`).join('')
+  + '<div class="adj"><span>expand</span><span><button data-sp="-1">&minus;</button><button data-sp="1">+</button></span></div>'
+  + '<div class="adj"><span>effects</span><span><button data-fx="-1">&minus;</button><button data-fx="1">+</button></span></div></div>';
+(EMBED ? $('eView') : document.body).appendChild(looksEl);
+function paintLooks() {
+  $('lkName').textContent = LOOKS[look].name; $('lkArrow').textContent = looksEl.classList.contains('open') ? '\u25B4' : '\u25BE';
+  looksEl.querySelectorAll('.lk').forEach((b, i) => b.classList.toggle('on', i === look));
+}
+looksEl.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  b.blur();   // so space and the arrow keys keep working for the brain
+  if (b.id === 'lkHead') { looksEl.classList.toggle('open'); paintLooks(); }
+  else if (b.dataset.i) { setLook(+b.dataset.i); if (!(music && music.state === 'playing')) { const t = performance.now() / 1000; if (t - hearAt > 15 || t < hearAt) { hearAt = t; previewT = performance.now(); } } }
+  else if (b.dataset.sp) setSpread(spreadT * (b.dataset.sp > 0 ? 1.2 : 1 / 1.2));
+  else if (b.dataset.fx) setFx(fx + 0.1 * b.dataset.fx);
+});
+paintLooks();
 const lookToast = document.createElement('div'); lookToast.id = 'lookToast'; document.body.appendChild(lookToast);
 function setLook(i) {
   look = (i + LOOKS.length) % LOOKS.length;
   try { localStorage.setItem(LOOK_KEY, LOOKS[look].name.toLowerCase()); } catch (e) {}
-  lookToast.textContent = LOOKS[look].name;
+  lookToast.textContent = LOOKS[look].name; paintLooks();
   const sm = document.createElement('small'); sm.textContent = (look + 1) + '/' + LOOKS.length + ' · ' + LOOKS[look].hint;
   lookToast.appendChild(sm);
   lookToast.classList.add('on'); clearTimeout(lookToastT);
@@ -1191,8 +1483,30 @@ function musicTick(dt) {
       swirlHop(S, SCENE_R * (0.3 + 0.6 * glow) * (1 + 1.2 * dJolt * on));
     }
   }
+  // 2026-12-31: the five newer looks. Each eases its own amount in and out, so switching looks or ending a song glides.
+  const NEW = L === 'Aurora' || L === 'Whirlpool' || L === 'Tide' || L === 'Halo' || L === 'Warp';
+  if (NEW) { calmBase(dt, on, kickNow, L === 'Warp' ? 0.6 : 1.2); amt += (Math.min(1, glow * 2.6) - amt) * Math.min(1, dt * 1.6); }
+  const go = (u, tgt, k) => { u.value += (tgt - u.value) * Math.min(1, dt * k); if (Math.abs(u.value) < 1e-4 && !tgt) u.value = 0; };
+  go(U.uAurK, L === 'Aurora' ? amt : 0, 2);
+  go(U.uTwist, L === 'Whirlpool' ? 3.4 * amt + 0.5 * dJolt * on : 0, 1.3);
+  go(U.uTideA, L === 'Tide' ? U.uBR.value * (0.24 * amt + 0.10 * mLo) : 0, 2.2);
+  go(halos[0].u.uOn, L === 'Halo' ? amt : 0, 2); halos[1].u.uOn.value = halos[2].u.uOn.value = halos[0].u.uOn.value;
+  go(warpU.uOn, L === 'Warp' ? amt : 0, 2);
+  halo.visible = halos[0].u.uOn.value > 0; warp.visible = warpU.uOn.value > 0;
+  if (L === 'Aurora') { U.uAurP.value += dt * (0.35 + 1.5 * glow + 0.8 * dJolt * on); U.uLinkK.value = 2.0 * glow; }
+  else if (L === 'Whirlpool') { U.uLinkK.value = 4.0 * glow; U.uPc.value += dt * 2.0 * glow; }
+  else if (L === 'Tide') U.uLinkK.value = 3.0 * glow;
+  else if (L === 'Halo') U.uLinkK.value = 1.5 * glow;
+  U.uTideP.value += dt * (0.7 + 1.4 * glow);
+  if (halo.visible) {
+    halo.rotation.y += dt * 0.12;
+    // newest sound enters at the front of each ring and flows round both sides to the back
+    haloAt += dt; while (haloAt > HALO_STEP) { haloAt -= HALO_STEP; halos.forEach(H => H.hist.copyWithin(1, 0)); }
+    [mLo, mMid, mHi * 1.3].forEach((v, i) => { const h = halos[i].hist; h[0] += (Math.min(1, v) - h[0]) * Math.min(1, dt * 10); });
+  }
+  if (warp.visible) { const sp = 0.05 + 0.42 * glow + 0.10 * dJolt * on; warpU.uTrav.value = (warpU.uTrav.value + dt * sp) % 1; warpU.uLen.value += (40 + 620 * sp - warpU.uLen.value) * Math.min(1, dt * 2); }
   if (heard) U.uShockK.value *= fx;   // kick rings follow the dimmer too
-  if (L !== 'Storm' && L !== 'Drift' && mHi > 0.4 && Math.random() < dt * 45 * (mHi - 0.4)) flash(Math.floor(Math.random() * mem.length), U.uTime.value, 0.35 + 0.6 * mHi);
+  if (L !== 'Storm' && L !== 'Drift' && !NEW && mHi > 0.4 && Math.random() < dt * 45 * (mHi - 0.4)) flash(Math.floor(Math.random() * mem.length), U.uTime.value, 0.35 + 0.6 * mHi);
 }
 const pad = v => String(v).padStart(2, '0');
 function frame(now) {
@@ -1225,12 +1539,13 @@ function frame(now) {
   holo.rotation.y += dt * 0.05; r1.rotation.z += dt * 0.03; r2.rotation.y -= dt * 0.07; grid.rotation.y -= dt * 0.012;
   stars.rotation.y += dt * stars.userData.spin; haze.rotation.y += dt * haze.userData.spin;
   if (!paused && !controls.autoRotate && focus < 0 && now - idleSince > 6000) controls.autoRotate = true;
-  if (Math.abs(spreadT - spread) > 1e-4) { spread += (spreadT - spread) * Math.min(1, dt * 4); brain.scale.setScalar(spread); }   // ease to the new spread
+  if (Math.abs(spreadT - spread) > 1e-4) { spread += (spreadT - spread) * Math.min(1, dt * 4); if (Math.abs(spreadT - spread) < 2e-3) spread = spreadT; applySpread(); }   // ease to the new spread
   if (flyT < 1) {
     flyT = Math.min(1, flyT + dt / 1.4); const e = 1 - Math.pow(1 - flyT, 3);
     controls.target.lerpVectors(flyFrom, flyTo, e); camera.position.lerpVectors(camFrom, camTo, e);
   }
   controls.update(dt);
+  layoutLights(now); tagTick(); tellTick();
   if (!EMBED && now - lastPick > 45 && now - lastMove < 1500 && U.uIntro.value > 1) {
     lastPick = now; ray.setFromCamera(mouse, camera);
     const hit = ray.intersectObject(nodeObj, false).find(h => focus < 0 || lit[h.index]);
