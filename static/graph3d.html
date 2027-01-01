@@ -371,7 +371,7 @@ const U = {uTime: {value: 0}, uIntro: {value: 0}, uScale: {value: VH() * 0.5 * r
            uBass: {value: 0}, uLoud: {value: 0},   // party music (2026-11-23), 0 when nothing plays
            // music looks (2026-12-03): these defaults ARE the original look; musicTick moves them only while music plays
            uShockK: {value: 0.9}, uShockW: {value: 6.0}, uShockV: {value: 42.0}, uBassK: {value: 0.4}, uLinkK: {value: 0}, uRunDur: {value: 1.8}, uBurstMin: {value: 0}, uBurstLin: {value: 0},
-           uTint: {value: new THREE.Vector3(1, 1, 1)}, uTintK: {value: 0},
+           uTint: {value: new THREE.Vector3(1, 1, 1)}, uTintK: {value: 0}, uSpk: {value: 1},   // uSpk: the sparkle dial (keys 4 and 5)
            uTwist: {value: 0}, uTideA: {value: 0}, uTideP: {value: 0}, uBR: {value: SCENE_R * FIT}, uAurK: {value: 0}, uAurP: {value: 0}};
 
 const col = new Float32Array(CAP * 3), size = new Float32Array(CAP), phase = new Float32Array(CAP),
@@ -451,7 +451,7 @@ const nodeMat = new THREE.ShaderMaterial({
   uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   vertexShader: INTRO_GLSL + `
     uniform float uTime, uScale, uHover, uFocus, uWob, uTw, uShockT, uBass, uLoud; uniform vec3 uShockP;
-    uniform float uShockK, uShockW, uShockV, uBassK, uTintK; uniform vec3 uTint;
+    uniform float uShockK, uShockW, uShockV, uBassK, uTintK, uSpk; uniform vec3 uTint;
     attribute vec3 aColor; attribute float aSize, aPhase, aDelay, aIdx, aLit, aDens, aFlash, aAmp, aBorn;
     varying vec3 vCol; varying float vA;
     void main() {
@@ -465,7 +465,7 @@ const nodeMat = new THREE.ShaderMaterial({
       fl += sa > 0.0 ? uShockK * exp(-sd * sd) * exp(-sa * 0.35) : 0.0;
       fl = min(fl, 1.8);
       vec4 mv = modelViewMatrix * vec4(p, 1.0);
-      float tw = 0.82 + 0.18 * sin(uTw * 2.1 + aPhase * 3.0);
+      float tw = 0.82 + 0.18 * uSpk * sin(uTw * 2.1 + aPhase * 3.0);
       float hov = abs(aIdx - uHover) < 0.5 ? 2.6 : 1.0;
       float dimF = mix(1.0, mix(0.12, 1.0, aLit), uFocus);
       gl_PointSize = aSize * tw * hov * uScale / -mv.z * mix(0.6, 1.0, dimF) * mix(0.55, 1.0, sqrt(aDens)) * (1.0 + 1.6 * fl) * bk * (1.0 + uBassK * uBass);
@@ -641,9 +641,9 @@ function cloud(n, rMin, rMax, sz, a, colors, spin) {
   g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('aColor', new THREE.BufferAttribute(c, 3));
   g.setAttribute('aSize', new THREE.BufferAttribute(s, 1)); g.setAttribute('aPhase', new THREE.BufferAttribute(ph, 1));
   const m = new THREE.ShaderMaterial({uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
-    vertexShader: `uniform float uTime, uScale, uIntro; attribute vec3 aColor; attribute float aSize, aPhase; varying vec3 vCol; varying float vA;
+    vertexShader: `uniform float uTime, uScale, uIntro, uSpk; attribute vec3 aColor; attribute float aSize, aPhase; varying vec3 vCol; varying float vA;
       void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = aSize * uScale / -mv.z; gl_Position = projectionMatrix * mv;
-        vCol = aColor; vA = ${a.toFixed(3)} * (0.6 + 0.4 * sin(uTime * 0.8 + aPhase)) * smoothstep(0.0, 0.4, uIntro); }`,
+        vCol = aColor; vA = ${a.toFixed(3)} * (0.6 + 0.4 * uSpk * sin(uTime * 0.8 + aPhase)) * smoothstep(0.0, 0.4, uIntro); }`,
     fragmentShader: `varying vec3 vCol; varying float vA; void main() { float d = length(gl_PointCoord - 0.5) * 2.0; if (d > 1.0) discard;
       gl_FragColor = vec4(vCol, pow(1.0 - d, 2.0) * vA); }`});
   const pts = new THREE.Points(g, m); pts.userData.spin = spin; scene.add(pts); return pts;
@@ -884,6 +884,8 @@ addEventListener('keydown', e => {
   else if (e.key === 'ArrowLeft') { setLook(look - 1); e.preventDefault(); }
   else if (e.key === '1') setFx(fx - 0.1);   // effects dimmer (music only): 1 down, 2 up
   else if (e.key === '2') setFx(fx + 0.1);
+  else if (e.key === '4') setSpark(spark - 0.1);   // sparkle, music or not: 4 down, 5 up
+  else if (e.key === '5') setSpark(spark + 0.1);
 });
 addEventListener('resize', () => {
   camera.aspect = VW() / VH(); camera.updateProjectionMatrix();
@@ -1231,6 +1233,32 @@ function setFx(v) {
   lookToast.classList.add('on'); clearTimeout(lookToastT);
   lookToastT = setTimeout(() => lookToast.classList.remove('on'), 1800);
 }
+// ✨ SPARKLE DIAL (Myra 2027-01-01: "can you just make it like i can turn it up and down like with the effects", "can you
+// make it 4 and 5"). 4 down, 5 up, 10% steps, with or without music: the memories' twinkle, the blinking dust, the glare
+// (bloom) and the random flashes on loud highs. 100% = exactly how the page always looked, 0% = steady dots, no glare.
+// Light moving on the lines, the activity lights and real events (recalls, replies) are left alone. Below 100% edges are
+// also smoothed, because thin lines and tiny dots shimmer as he turns. Remembered by this browser; ?sparkle=40 sets it too.
+const SPARK_KEY = 'lpSparkle_' + BOT;
+let spark = 1;
+function useSpark(v) {
+  spark = Math.round(Math.min(1, Math.max(0, v)) * 10) / 10; U.uSpk.value = spark;
+  const n = spark < 1 ? 4 : 0;
+  for (const t of [composer.renderTarget1, composer.renderTarget2]) if (t.samples !== n) { t.samples = n; t.dispose(); }
+}
+{
+  let want = parseFloat(QS.get('sparkle')); want = isNaN(want) ? NaN : want / 100;
+  if (isNaN(want)) { try { want = parseFloat(localStorage.getItem(SPARK_KEY)); } catch (e) {} }
+  if (!isNaN(want)) useSpark(want);
+}
+function setSpark(v) {
+  useSpark(v);
+  try { localStorage.setItem(SPARK_KEY, String(spark)); } catch (e) {}
+  lookToast.textContent = 'Sparkle ' + Math.round(spark * 100) + '%';
+  const sm = document.createElement('small'); sm.textContent = '4 less · 5 more';
+  lookToast.appendChild(sm);
+  lookToast.classList.add('on'); clearTimeout(lookToastT);
+  lookToastT = setTimeout(() => lookToast.classList.remove('on'), 1800);
+}
 // 🌀 Drift's swirl streams (see musicTick). Each stream: the node it is at, the line it came along, when its current
 // hop started and how long it lasts, how many hops it has made, its colour, and its in/out drift.
 const SWIRL_N = 32;
@@ -1319,7 +1347,7 @@ function musicTick(dt) {
     controls.autoRotateSpeed *= 1 + 5 * jolt * on;
     bloom.strength += 0.5 * mHi;
     U.uShockK.value = 0.9 + 0.5 * on; U.uShockV.value = 42.0 + 30.0 * on;     // fast, sharp cracks
-    if (mHi > 0.12 && mem.length && Math.random() < dt * 160 * (mHi - 0.12))
+    if (mHi > 0.12 && mem.length && Math.random() < dt * 160 * (mHi - 0.12) * spark)
       for (let n = 0; n < 3; n++) flash(Math.floor(Math.random() * mem.length), U.uTime.value, 0.5 + 0.7 * mHi);
   } else if (L === 'Drift') {
     // Myra 2026-12-13: keep Storm's speed changes, lose the flicker ("the light isnt smooth"). Kicks jolt the spin
@@ -1392,7 +1420,7 @@ function musicTick(dt) {
   }
   if (warp.visible) { const sp = 0.05 + 0.42 * glow + 0.10 * dJolt * on; warpU.uTrav.value = (warpU.uTrav.value + dt * sp) % 1; warpU.uLen.value += (40 + 620 * sp - warpU.uLen.value) * Math.min(1, dt * 2); }
   if (heard) U.uShockK.value *= fx;   // kick rings follow the dimmer too
-  if (L !== 'Storm' && L !== 'Drift' && !NEW && mHi > 0.4 && Math.random() < dt * 45 * (mHi - 0.4)) flash(Math.floor(Math.random() * mem.length), U.uTime.value, 0.35 + 0.6 * mHi);
+  if (L !== 'Storm' && L !== 'Drift' && !NEW && mHi > 0.4 && Math.random() < dt * 45 * (mHi - 0.4) * spark) flash(Math.floor(Math.random() * mem.length), U.uTime.value, 0.35 + 0.6 * mHi);
 }
 const pad = v => String(v).padStart(2, '0');
 function frame(now) {
@@ -1411,6 +1439,7 @@ function frame(now) {
   for (const o of grid.children) o.material.color.copy(C_CYAN).lerp(C_RED, mood.s * 0.75);
   controls.autoRotateSpeed = 0.42 * (1 - 0.35 * Math.max(0, mood.inh) + 0.35 * Math.max(0, -mood.inh)) * (1 + 0.6 * mood.s);
   musicTick(dt);
+  bloom.strength *= spark;   // the sparkle dial takes the glare down too
   if (geomDirty) { for (const a of Object.values(ng.attributes)) a.needsUpdate = true; for (const a of Object.values(lg.attributes)) a.needsUpdate = true; }
   else {
     if (nDirty) { ng.attributes.aFlash.needsUpdate = true; ng.attributes.aAmp.needsUpdate = true; }
