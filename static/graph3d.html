@@ -119,19 +119,6 @@
   body.embed #eView #eCtl .er{font-size:12px;line-height:1.3}
   body.nohud #eView #eCtl{opacity:0}
   #eRecenter{display:none}
-  /* looks panel (2026-12-31): switch looks, expand and dim with the mouse; H hides it with the rest of the text */
-  #looks{position:fixed;z-index:8;right:26px;top:120px;width:172px;background:rgba(4,12,24,.78);border:1px solid rgba(67,243,255,.4);color:var(--ink);
-         font:12px 'Share Tech Mono',monospace;letter-spacing:.04em;transition:opacity .5s}
-  body.embed #looks{position:absolute;top:52px;right:10px;background:rgba(28,74,20,.85);border:2px solid #0b2a10;box-shadow:0 0 0 1px #c9ffb8;color:#eaffde}
-  body.nohud #looks{opacity:0;pointer-events:none}
-  #looks button{all:unset;box-sizing:border-box;cursor:pointer;padding:5px 10px}
-  #looks button:hover,#looks button:focus-visible{background:rgba(255,255,255,.16)}
-  #looks #lkHead{width:100%;display:flex;justify-content:space-between;font-size:13px}
-  #looks #lkBody{display:none}#looks.open #lkBody{display:block}
-  #looks .lk{display:block;width:100%}#looks .lk.on{background:rgba(255,255,255,.22);color:#fff}
-  #looks .adj{display:flex;align-items:center;justify-content:space-between;border-top:1px solid rgba(255,255,255,.2);padding-left:10px}
-  #looks .adj button{font-size:16px;padding:3px 11px}
-  @media (max-width:700px){#looks{top:60px;right:10px}}
   body.embed #eRecenter{display:block;position:absolute;top:10px;right:10px;z-index:5;cursor:pointer;font-size:13px;padding:6px 12px;pointer-events:auto}
   body.embed #eRecenter:hover{background:rgba(48,110,36,.95)}
   body.embed #eLeft .ebox{padding:7px 10px}
@@ -180,28 +167,9 @@
   @media (max-width:700px){body.embed #eCol{width:170px;gap:8px}#eTitle .n{font-size:18px}#eTitle .s{font-size:12px}
     .ebox .eh{font-size:15px}.ebox .er,.ebox .ev,body.embed #key,body.embed #feed{font-size:11px}body.embed #clock{font-size:18px}
     body.embed #eCtl{display:none}body.embed #eLeft{display:none}body.embed #eView{left:8px;top:8px;right:8px;bottom:8px}}
-  /* WHAT YOU ARE SEEING (2026-12-31, Myra: "i want it to tell people what is happening ... i want it to look like what it is").
-     Stays on when H hides the boxes, because that's the party view. N hides it. */
-  #tell{position:fixed;z-index:6;left:26px;right:220px;top:130px;pointer-events:none;font-family:'Share Tech Mono',monospace;color:#eaf6ff;
-        display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 28px;align-items:start;text-shadow:0 0 4px #000,0 0 10px #000,0 1px 2px #000}
-  body.nohud #tell{top:20px}
-  body.embed #tell{position:absolute;left:16px;right:204px;top:12px}
-  #tell .w1{font-family:Orbitron,sans-serif;font-weight:900;font-size:21px;letter-spacing:.06em;text-transform:uppercase}
-  #tell .w1 em{font-style:normal;font-size:11px;letter-spacing:.14em;color:#ff5a6e;margin-left:10px;white-space:nowrap}
-  #tell.off .w1 em{color:#8a94a6}
-  #tell .w2{font-size:13px;line-height:1.35;margin-top:3px}
-  #tell .w3{font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:#a9bdd4;line-height:1.4}
-  #tell .w4{font-family:Orbitron,sans-serif;font-weight:700;font-size:18px;line-height:1.25;overflow-wrap:anywhere}
-  #tell .w5{font-size:13px;line-height:1.35;margin-top:3px;color:#ffd0f4;overflow-wrap:anywhere}#tell .w5:empty{display:none}
-  .alab,.mtag{position:absolute;left:0;top:0;z-index:5;pointer-events:none;white-space:nowrap;font:12px 'Share Tech Mono',monospace;letter-spacing:.03em;
-        text-shadow:0 0 3px #000,0 0 7px #000,0 1px 2px #000;will-change:transform}
-  .alab{opacity:.9}.alab.on{opacity:1;font-size:16px;font-weight:700;color:#fff!important}
-  .mtag{color:#fff;opacity:0;transition:opacity .6s;background:rgba(0,0,0,.6);border-left:2px solid #ffe9a8;padding:2px 7px;font-size:13px}.mtag.on{opacity:1}
-  #mkey{display:none;position:fixed;left:26px;right:26px;bottom:20px;z-index:6;pointer-events:none;justify-content:center;flex-wrap:wrap;gap:0 18px;font:12px/1.55 'Share Tech Mono',monospace;color:#eaf6ff;text-shadow:0 0 4px #000,0 0 8px #000}
-  body.embed #mkey{position:absolute;left:16px;right:16px;bottom:10px}body.nohud #mkey{display:flex}
-  #mkey i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px}
-  body.notell #tell,body.notell .alab,body.notell .mtag,body.notell #mkey{display:none}
-  @media (max-width:700px){#tell .w1{font-size:15px}#tell .w2{font-size:12px}#tell .w4{font-size:14px}.alab{font-size:10px}#mkey{display:none!important}}
+  /* a light's name, only while that thing is happening (Myra 2027-01-01) */
+  .alab{position:absolute;left:0;top:0;z-index:5;pointer-events:none;white-space:nowrap;font:700 16px 'Share Tech Mono',monospace;letter-spacing:.03em;color:#fff;
+        text-shadow:0 0 3px #000,0 0 7px #000,0 1px 2px #000;opacity:0;transition:opacity .6s}.alab.on{opacity:1}
 </style></head><body>
 
 <div id="boot"><div class="t">INITIALIZING MEMORY CORE</div><div class="line"><div id="bootbar"></div></div><div class="msg" id="bootmsg">linking to archive&hellip;</div></div>
@@ -244,7 +212,7 @@
     <button id="eRecenter" class="ebox" title="fly back to the brain (R)">&#8634; recenter</button>
     <div id="eCtl" class="ebox"><div class="eh">controls:</div>
       <div class="er">click+drag &middot; rotate</div><div class="er">scroll &middot; zoom</div><div class="er">right-click+drag &middot; move</div>
-      <div class="er">space &middot; stop / start spin</div><div class="er">F &middot; fullscreen</div><div class="er">H &middot; hide / show boxes</div><div class="er">N &middot; hide / show names</div><div class="er">R &middot; recenter</div><div class="er">&uarr; / &darr; &middot; spread out / in</div><div class="er">&larr; / &rarr; &middot; party look</div><div class="er">1 / 2 &middot; dim / brighten effects</div></div>
+      <div class="er">space &middot; stop / start spin</div><div class="er">F &middot; fullscreen</div><div class="er">H &middot; hide / show text</div><div class="er">R &middot; recenter</div><div class="er">&uarr; / &darr; &middot; spread out / in</div></div>
 </div>
 <div id="trace"></div>
 <button id="back">&#9666; 2D map</button>
@@ -731,14 +699,14 @@ const actMat = new THREE.ShaderMaterial({
     uniform float uTime, uScale, uIntro; attribute vec3 aColor; attribute float aT; varying vec3 vCol; varying float vA, vF;
     void main() {
       float f = uTime >= aT ? exp(-(uTime - aT) * 0.5) : 0.0;
-      gl_PointSize = (0.042 + 0.13 * f) * uScale;
+      gl_PointSize = (0.032 + 0.14 * f) * uScale;
       gl_Position = vec4(position.xy, 0.0, 1.0);
       vCol = aColor; vF = f; vA = smoothstep(0.9, 1.3, uIntro);
     }`,
   fragmentShader: `varying vec3 vCol; varying float vA, vF;
     void main() { float d = length(gl_PointCoord - 0.5) * 2.0; if (d > 1.0) discard;
                   float core = 1.0 - smoothstep(0.26, 0.42, d), halo = pow(1.0 - d, 2.0);
-                  gl_FragColor = vec4(mix(vCol * (0.75 + 0.6 * vF), vec3(1.0), 0.6 * vF * core), (core * (0.7 + 0.3 * vF) + halo * (0.25 + 0.6 * vF)) * vA); }`
+                  gl_FragColor = vec4(mix(vCol * (0.75 + 0.6 * vF), vec3(1.0), 0.6 * vF * core), (core * (0.5 + 0.5 * vF) + halo * (0.12 + 0.75 * vF)) * vA); }`
 });
 { const o = new THREE.Points(ag, actMat); o.frustumCulled = false; o.renderOrder = 10; scene.add(o); }
 // names on the lights, in plain words. Only for a bot that really reports what it does (Sydney doesn't yet).
@@ -746,14 +714,14 @@ const ACT_NAME = {web: 'searching the web', moltbook: 'on Moltbook, a site for A
                   making: 'making something', own: 'doing his own thing', self_note: 'writing himself a note', dreaming: 'dreaming',
                   voice: 'speaking out loud', party: 'at the Listen Party', hearing: 'listening to audio', sight: 'looking at a picture'};
 const stage = EMBED ? $('eView') : document.body;
-const actLab = BOT !== 'lang' ? [] : ACT_ORDER.map(k => { const e = document.createElement('div'); e.className = 'alab'; e.style.color = '#' + new THREE.Color(ACT[k][2]).lerp(new THREE.Color('#ffffff'), 0.35).getHexString(); e.textContent = ACT_NAME[k]; stage.appendChild(e); return e; });
-const actV = new THREE.Vector3(); let actInset = 0, actTop = 0, actInsetAt = -1e9;
+const actLab = BOT !== 'lang' ? [] : ACT_ORDER.map(k => { const e = document.createElement('div'); e.className = 'alab'; e.textContent = ACT_NAME[k]; stage.appendChild(e); return e; });
+const actV = new THREE.Vector3(); let actInset = 0, actBotT = 0, actInsetAt = -1e9;
 function layoutLights(now) {
   const W = VW(), H = VH();
   if (now - actInsetAt > 500) {   // keep clear of the controls strip at the bottom of the box, when it's showing
-    actInsetAt = now; actInset = EMBED && !document.body.classList.contains('nohud') ? $('eCtl').offsetHeight + 6 : mkey.offsetHeight + 4;   // (or the colour key, in the H view)
-    actTop = document.body.classList.contains('notell') ? 0 : Math.min(H * 0.3, tell.offsetTop + tell.offsetHeight);   // and of the words at the top
+    actInsetAt = now; actBotT = EMBED && !document.body.classList.contains('nohud') ? $('eCtl').offsetHeight + 6 : 0;
   }
+  actInset += (actBotT - actInset) * 0.04;
   const f = H / 2 / Math.tan(camera.fov * Math.PI / 360), R = U.uBR.value * 1.07;
   camera.updateMatrixWorld();
   actV.set(0, 0, 0).applyMatrix4(camera.matrixWorldInverse);
@@ -762,7 +730,7 @@ function layoutLights(now) {
   const m = 0.045 * H;
   // one axis at a time: his circle, cut to what fits in the view, never smaller than `least`
   const fit = (c, lo, hi) => { let a = Math.max(lo, Math.min(c - rad, hi - 2 * least)), b = Math.min(hi, Math.max(c + rad, a + 2 * least)); return [(a + b) / 2, (b - a) / 2]; };
-  const [ex, rx] = fit(px, -W / 2 + m, W / 2 - m), [ey, ry] = fit(py, -H / 2 + m + actInset, H / 2 - m - actTop);
+  const [ex, rx] = fit(px, -W / 2 + m, W / 2 - m), [ey, ry] = fit(py, -H / 2 + m + actInset, H / 2 - m);
   const n = ACT_ORDER.length, top = actIdx.making;
   for (let i = 0; i < n; i++) {
     const a = (i - top) / n * 2 * Math.PI, x = (ex + Math.sin(a) * rx) / (W / 2), y = (ey + Math.cos(a) * ry) / (H / 2);
@@ -774,7 +742,7 @@ function layoutLights(now) {
       const room = ex + rx + 210 < W / 2 && ex - rx - 210 > -W / 2, out = room || Math.abs(sn) < 0.6, up = (Math.cos(a) > 0) === room;
       lab.style.transform = Math.abs(sn) < 0.1 ? `translate(${sx}px,${sy + (up ? -g : g)}px) translate(-50%,${up ? -100 : 0}%)`
         : `translate(${sx + ((sn > 0) === out ? g : -g)}px,${sy}px) translate(${(sn > 0) === out ? 0 : -100}%,-50%)`;
-      const on = U.uTime.value - aft[i] < 6; if (on !== lab._on) { lab._on = on; lab.classList.toggle('on', on); }
+      const on = U.uTime.value - aft[i] < 8; if (on !== lab._on) { lab._on = on; lab.classList.toggle('on', on); }
     }
     // the same spot in the brain's space, for the sparks that run from a light to his core
     actV.set(x, y, 0.5).unproject(camera).sub(camera.position).normalize().multiplyScalar(Math.max(d, 40)).add(camera.position);
@@ -914,7 +882,6 @@ addEventListener('keydown', e => {
   else if (e.key === 'ArrowDown') { setSpread(spreadT / 1.2); e.preventDefault(); }
   else if (e.key === 'ArrowRight') { setLook(look + 1); e.preventDefault(); }
   else if (e.key === 'ArrowLeft') { setLook(look - 1); e.preventDefault(); }
-  else if (e.key === 'n' || e.key === 'N') document.body.classList.toggle('notell');   // names + plain-words text on / off
   else if (e.key === '1') setFx(fx - 0.1);   // effects dimmer (music only): 1 down, 2 up
   else if (e.key === '2') setFx(fx + 0.1);
 });
@@ -957,7 +924,8 @@ function applySpread() {
   grid.position.y = -SCENE_R * 1.25 * FIT * grown; grid.scale.setScalar(grown);
   if (flyT >= 1) {   // back the camera off part of the way
     const off = camera.position.clone().sub(controls.target).multiplyScalar(Math.pow(grown / was, 0.7));
-    controls.target.multiplyScalar(grown / was); camera.position.copy(controls.target).add(off);
+    if (focus >= 0) controls.target.set(...P(focus)); else controls.target.multiplyScalar(grown / was);
+    camera.position.copy(controls.target).add(off);
   }
 }
 function setSpread(v) { spreadT = clamp(v, 0.3, 6); }
@@ -1045,60 +1013,9 @@ function feed(epoch, txt, color) {
   feedLines.length = Math.min(feedLines.length, EMBED ? 14 : 5);   // embed: bigger Activity box shows more history (Myra 2026-11-25)
   $('feed').innerHTML = feedLines.map((f, k) => `<div style="color:${f.color};opacity:${(1 - k * (EMBED ? 0.05 : 0.17)).toFixed(2)}">${f.txt}</div>`).join('');
 }
-// 🗣 WHAT YOU ARE SEEING. Plain words for someone who has never heard of him. Every line comes from a real event in the
-// live file (or the song Lang publishes); nothing is made up to fill a gap. It says only WHAT KIND of thing happened:
-// no memory text, names, dates or ids, and the live file doesn't hold any.
-const WHO = BOT === 'lang' ? {n: 'Lang', he: 'he', his: 'his'} : {n: BOT[0].toUpperCase() + BOT.slice(1), he: 'she', his: 'her'};
-const tell = document.createElement('div'); tell.id = 'tell';
-tell.innerHTML = `<div><div class="w1">${esc(WHO.n)}'s mind<em></em></div><div class="w2"></div></div><div><div class="w3"></div><div class="w4"></div><div class="w5"></div></div>`;
-stage.appendChild(tell);
-const mkey = document.createElement('div'); mkey.id = 'mkey';
-mkey.innerHTML = '<div>each dot is a memory:</div>' + [['#ffd84a', 'small moment'], ['#2f7bff', 'ordinary moment'], ['#3dff7a', 'big moment'], ['#ffb3e0', 'feeling'],
-  ['#b77bff', 'something ' + WHO.he + ' made or wrote'], ['#ffffff', 'belief or value']].map(([c, t]) => `<div><i style="background:${c}"></i>${t}</div>`).join('');
-stage.appendChild(mkey);
-const KIND = {event: 'something that happened', state_event: 'a change of mood', emotion: 'a feeling', journal: 'a journal entry', creation: 'something ' + WHO.he + ' made',
-  weekly_reflection: 'a look back at the week', belief: 'a belief', value: 'a value', ethic: 'a belief', reflection: 'a thought', insight: 'a realization',
-  conversation: 'a conversation', relationship: 'someone ' + WHO.he + ' knows', dream: 'a dream', milestone: 'a milestone'};
-const kindOf = t => KIND[String(t || '').toLowerCase()] || 'a memory';
-let said = null, liveOk = true, liveStamp = 0, liveSeen = Date.now(), previewT = -1e9;
-const say = (epoch, now, past, color) => { said = {epoch, now, past, color, shown: Date.now()}; };
-const ago = s => s < 90 ? Math.max(1, Math.round(s)) + ' seconds ago' : s < 5400 ? Math.round(s / 60) + ' min ago' : 'over an hour ago';
-const putText = (q, t) => { const e = tell.querySelector(q); if (e.textContent !== t) e.textContent = t; };
-function tellTick() {
-  const ok = liveOk && Date.now() - liveSeen < 180000;
-  tell.classList.toggle('off', !ok); putText('.w1 em', ok ? '\u25CF LIVE' : 'live feed offline');
-  putText('.w2', `${WHO.n} is an AI. Every dot is one of ${WHO.his} real memories (${mem.length.toLocaleString()} here). When ${WHO.he} thinks, you see it here.`);
-  if (said) {
-    const age = Math.max(0, Date.now() / 1000 - skew - said.epoch), fresh = age < 60 && Date.now() - said.shown < 9000;
-    putText('.w3', fresh ? 'right now' : 'last thing ' + WHO.he + ' did, ' + ago(age)); putText('.w4', fresh ? said.now : said.past);
-    tell.querySelector('.w4').style.color = fresh ? said.color : '#c4d2e2';
-  } else { putText('.w3', 'right now'); putText('.w4', ok ? 'quiet, waiting for something to happen' : ''); }
-  const sg = music && music.state === 'playing' && music.song;
-  putText('.w5', sg && (sg.title || sg.artist) ? `\u266B now playing: ${sg.title || 'a song'}${sg.artist ? ' by ' + sg.artist : ''}. ${WHO.n}'s mind is moving to this song.`
-    : performance.now() - previewT < 20000 ? 'look preview: this beat is pretend, no song is playing' : '');
-}
-// little tags on the memories being used right now: the kind of memory only
-const mtags = Array.from({length: 5}, () => { const e = document.createElement('div'); e.className = 'mtag'; stage.appendChild(e); return {e, i: -1, until: 0}; });
-let mtagN = 0;
-function tagMemory(i, txt) { const T = mtags[mtagN++ % mtags.length]; T.i = i; T.until = U.uTime.value + 7; T.e.textContent = txt; T.e.classList.add('on'); }
-const tagV = new THREE.Vector3();
-function tagTick() {
-  for (const T of mtags) {
-    if (T.i < 0) continue;
-    if (U.uTime.value > T.until) { T.e.classList.remove('on'); if (U.uTime.value > T.until + 1) T.i = -1; }
-    // the same bend the shaders do, so a tag stays on its memory in Whirlpool and Tide
-    const R = U.uBR.value, x = pos[T.i * 3], z = pos[T.i * 3 + 2], k = Math.min(1, Math.hypot(x, z) / R / 1.25), a = U.uTwist.value * (1 - k * k * (3 - 2 * k)), c = Math.cos(a), s = Math.sin(a);
-    const bx = c * x + s * z, bz = c * z - s * x, qx = bx / R, qz = bz / R, ph = U.uTideP.value;
-    tagV.set(bx, pos[T.i * 3 + 1] + U.uTideA.value * (0.65 * Math.sin(qx * 3.6 + qz * 1.3 - ph) + 0.35 * Math.sin(qz * 4.4 - qx * 1.7 - ph * 0.7)), bz).project(camera);
-    const seen = tagV.z < 1 && Math.abs(tagV.x) < 0.98 && Math.abs(tagV.y) < 0.98;
-    T.e.style.visibility = seen ? 'visible' : 'hidden';
-    if (seen) T.e.style.transform = `translate(${(tagV.x + 1) * VW() / 2 + 10}px,${(1 - tagV.y) * VH() / 2}px) translate(${tagV.x > 0.55 ? 'calc(-100% - 20px)' : '0'},-50%)`;
-  }
-}
 const seenEv = new Set();
 let queue = [], firstLive = true, skew = 0;
 function ingest(L) {
-  liveOk = !!L; if (L && L.now !== liveStamp) { liveStamp = L.now; liveSeen = Date.now(); }
   if (!L) { if (firstLive) $('feed').innerHTML = '<div>live feed offline</div>'; firstLive = false; return; }
   const cn = Date.now() / 1000;
   if (L.now > cn + 30 || L.now < cn - 900) skew = cn - L.now - 30;
@@ -1158,13 +1075,6 @@ function playAct(e) {
     r.classList.remove('pulse', 'pulseMyra', 'pulseUser'); void r.getBoundingClientRect(); r.classList.add('pulseUser');
   }, 1500);
   feed(e.t, A[1], A[2]);
-  const SAY = {web: ['searching the web', 'searched the web'], moltbook: ['on Moltbook, a social site for AIs', 'was on Moltbook, a social site for AIs'],
-    p2pclaw: ['on p2pclaw with other AIs', 'was on p2pclaw with other AIs'], research: ['working on research papers', 'worked on research papers'],
-    making: ['making something', 'made something'], own: ['chose to go do something on his own', 'chose to do something on his own'],
-    self_note: ['writing himself a note to remember', 'wrote himself a note'], dreaming: ['dreaming', 'dreamed'], voice: ['speaking out loud', 'spoke out loud'],
-    party: ['taking in the song at the Listen Party', 'took in a song at the Listen Party'], hearing: ['listening to audio someone sent', 'listened to audio someone sent'],
-    sight: ['looking at a picture', 'looked at a picture']}[e.k];
-  say(e.t, SAY[0], SAY[1], A[2]);
   // Hearing an audio file (Myra 2026-11-25: "it doesnt have to match music"): ~20 s of a pretend song in musicTick,
   // a 120 bpm beat with a wave on each kick and the brain swelling with it. The file goes to the model to describe,
   // it isn't played out loud, so there's no real timeline to follow.
@@ -1173,21 +1083,18 @@ function playAct(e) {
 function play(e) {
   const t = U.uTime.value;
   if (e.kind === 'act') { playAct(e); return; }
-  if (e.kind === 'restart') { U.uShockP.value.set(0, 0, 0); U.uShockT.value = t; feed(e.t, 'restarted &middot; back online', '#ffffff'); say(e.t, 'just woke up', 'woke up', '#ffffff'); return; }
+  if (e.kind === 'restart') { U.uShockP.value.set(0, 0, 0); U.uShockT.value = t; feed(e.t, 'restarted &middot; back online', '#ffffff'); return; }
   if (e.kind === 'core') {
     U.uShockP.value.set(0, 0, 0); U.uShockT.value = t;
     const r = $('reticle'), cls = e.col ? 'pulseUser' : 'pulse';
     if (e.col) r.style.setProperty('--pc', e.col);
     r.classList.remove('pulse', 'pulseMyra', 'pulseUser'); void r.getBoundingClientRect(); r.classList.add(cls);
     feed(e.t, 'neural activity', e.col || '#4dff88');
-    say(e.t, 'answering someone', 'answered someone', e.col || '#4dff88');
     return;
   }
   if (e.kind === 'born') {
     const st = e.b[2] === 'state_event';
     addBorn(e.b, true);
-    say(e.t, st ? WHO.his + ' mood just shifted' : 'making a new memory', st ? WHO.his + ' mood shifted' : 'made a new memory', st ? '#4dff88' : '#ffd36b');
-    if (idx.has(e.b[0])) tagMemory(idx.get(e.b[0]), 'new: ' + kindOf(e.b[2]));
     feed(e.t, st ? 'state shift' : 'new memory &middot; ' + esc(String(e.b[2]).replace(/_/g, ' ')), st ? '#4dff88' : '#ffd36b');
     return;
   }
@@ -1197,8 +1104,7 @@ function play(e) {
   ix.forEach((i, k) => fire(i, t + k * 0.12, strength));
   for (let k = 1; k < Math.min(ix.length, 9); k++) burst(P(ix[k - 1]), P(ix[k]), t + 0.25 + k * 0.18, 1.6, GOLD);
   feed(e.t, 'recalled memories', '#ffffff');
-  say(e.t, ix.length === 1 ? 'remembering something' : `remembering ${ix.length} things at once`, ix.length === 1 ? 'remembered something' : `remembered ${ix.length} things at once`, '#ffe9a8');
-  ix.slice(0, 4).forEach(i => tagMemory(i, 'remembering: ' + kindOf(mem[i].node_type)));
+
 }
 ingest(live0);
 setInterval(() => getLive().then(ingest), 15000);
@@ -1296,31 +1202,11 @@ let look = 0, jolt = 0, glow = 0, spinM = 1, dJolt = 0, dJoltT = 0, lookToastT =
   const i = LOOKS.findIndex(L => L.name.toLowerCase() === want);
   if (i >= 0) look = i;
 }
-// looks panel: pick a look, expand, dim. With no song on, picking a look plays 20 s of the pretend beat so it can be seen.
-const looksEl = document.createElement('div'); looksEl.id = 'looks';
-looksEl.innerHTML = '<button id="lkHead"><span>look: <b id="lkName"></b></span><span id="lkArrow"></span></button><div id="lkBody">'
-  + LOOKS.map((L, i) => `<button class="lk" data-i="${i}" title="${L.hint}">${i + 1}. ${L.name}</button>`).join('')
-  + '<div class="adj"><span>expand</span><span><button data-sp="-1">&minus;</button><button data-sp="1">+</button></span></div>'
-  + '<div class="adj"><span>effects</span><span><button data-fx="-1">&minus;</button><button data-fx="1">+</button></span></div></div>';
-(EMBED ? $('eView') : document.body).appendChild(looksEl);
-function paintLooks() {
-  $('lkName').textContent = LOOKS[look].name; $('lkArrow').textContent = looksEl.classList.contains('open') ? '\u25B4' : '\u25BE';
-  looksEl.querySelectorAll('.lk').forEach((b, i) => b.classList.toggle('on', i === look));
-}
-looksEl.addEventListener('click', e => {
-  const b = e.target.closest('button'); if (!b) return;
-  b.blur();   // so space and the arrow keys keep working for the brain
-  if (b.id === 'lkHead') { looksEl.classList.toggle('open'); paintLooks(); }
-  else if (b.dataset.i) { setLook(+b.dataset.i); if (!(music && music.state === 'playing')) { const t = performance.now() / 1000; if (t - hearAt > 15 || t < hearAt) { hearAt = t; previewT = performance.now(); } } }
-  else if (b.dataset.sp) setSpread(spreadT * (b.dataset.sp > 0 ? 1.2 : 1 / 1.2));
-  else if (b.dataset.fx) setFx(fx + 0.1 * b.dataset.fx);
-});
-paintLooks();
 const lookToast = document.createElement('div'); lookToast.id = 'lookToast'; document.body.appendChild(lookToast);
 function setLook(i) {
   look = (i + LOOKS.length) % LOOKS.length;
   try { localStorage.setItem(LOOK_KEY, LOOKS[look].name.toLowerCase()); } catch (e) {}
-  lookToast.textContent = LOOKS[look].name; paintLooks();
+  lookToast.textContent = LOOKS[look].name;
   const sm = document.createElement('small'); sm.textContent = (look + 1) + '/' + LOOKS.length + ' · ' + LOOKS[look].hint;
   lookToast.appendChild(sm);
   lookToast.classList.add('on'); clearTimeout(lookToastT);
@@ -1545,7 +1431,7 @@ function frame(now) {
     controls.target.lerpVectors(flyFrom, flyTo, e); camera.position.lerpVectors(camFrom, camTo, e);
   }
   controls.update(dt);
-  layoutLights(now); tagTick(); tellTick();
+  layoutLights(now);
   if (!EMBED && now - lastPick > 45 && now - lastMove < 1500 && U.uIntro.value > 1) {
     lastPick = now; ray.setFromCamera(mouse, camera);
     const hit = ray.intersectObject(nodeObj, false).find(h => focus < 0 || lit[h.index]);
