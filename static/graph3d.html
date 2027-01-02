@@ -351,7 +351,7 @@ renderer.setSize(VW(), VH());
 renderer.setClearColor(0x000000, 1);   // pure black space (Myra 2026-11-25)
 (EMBED ? $('eView') : document.body).appendChild(renderer.domElement);
 const scene = new THREE.Scene();
-// Spread (Myra 2026-11-25): up/down arrows move the memories apart or together; stars stay put (see applySpread)
+// Spread (Myra 2026-11-25): up/down arrows move the memories apart or together; stars stay put (see EXPAND)
 const brain = new THREE.Group(); scene.add(brain);
 let spread = 1, spreadT = 1;
 scene.fog = new THREE.FogExp2(0x000000, 0.0021);
@@ -371,7 +371,7 @@ const U = {uTime: {value: 0}, uIntro: {value: 0}, uScale: {value: VH() * 0.5 * r
            uBass: {value: 0}, uLoud: {value: 0},   // party music (2026-11-23), 0 when nothing plays
            // music looks (2026-12-03): these defaults ARE the original look; musicTick moves them only while music plays
            uShockK: {value: 0.9}, uShockW: {value: 6.0}, uShockV: {value: 42.0}, uBassK: {value: 0.4}, uLinkK: {value: 0}, uRunDur: {value: 1.8}, uBurstMin: {value: 0}, uBurstLin: {value: 0},
-           uTint: {value: new THREE.Vector3(1, 1, 1)}, uTintK: {value: 0}, uSpk: {value: 1},   // uSpk: the sparkle dial (keys 4 and 5)
+           uTint: {value: new THREE.Vector3(1, 1, 1)}, uTintK: {value: 0}, uSpk: {value: 1}, uGrow: {value: 1},   // uSpk: the sparkle dial (keys 4 and 5)
            uTwist: {value: 0}, uTideA: {value: 0}, uTideP: {value: 0}, uBR: {value: SCENE_R * FIT}, uAurK: {value: 0}, uAurP: {value: 0}};
 
 const col = new Float32Array(CAP * 3), size = new Float32Array(CAP), phase = new Float32Array(CAP),
@@ -424,7 +424,7 @@ ng.setDrawRange(0, N0);
 // edge (Whirlpool), uTideA lifts it in slow swells (Tide). Both 0 = untouched. Everything drawn on the brain uses it,
 // so memories, lines and the light on them always move together.
 const BEND_GLSL = `
-  uniform float uTwist, uTideA, uTideP, uBR;
+  uniform float uTwist, uTideA, uTideP, uBR, uGrow;   // uGrow: how far he is expanded
   vec3 bend(vec3 p) {
     float r = length(p.xz) / uBR;
     float a = uTwist * (1.0 - smoothstep(0.0, 1.25, r)), c = cos(a), s = sin(a);
@@ -469,7 +469,7 @@ const nodeMat = new THREE.ShaderMaterial({
       float hov = abs(aIdx - uHover) < 0.5 ? 2.6 : 1.0;
       float dimF = mix(1.0, mix(0.12, 1.0, aLit), uFocus);
       gl_PointSize = aSize * tw * hov * uScale / -mv.z * mix(0.6, 1.0, dimF) * mix(0.55, 1.0, sqrt(aDens)) * (1.0 + 1.6 * fl) * bk * (1.0 + uBassK * uBass);
-      gl_Position = projectionMatrix * mv;
+      gl_Position = projectionMatrix * mv; gl_Position.xy *= uGrow;
       vCol = hov > 1.0 ? vec3(1.0) : mix(mix(aColor, uTint, uTintK), vec3(1.0), min(1.0, fl * 0.55));
       vA = smoothstep(aDelay, aDelay + 0.08, uIntro) * dimF * (hov > 1.0 ? 1.0 : mix(aDens, 1.0, uFocus * aLit));
       vA = max(vA, min(1.0, fl) * smoothstep(0.9, 1.0, uIntro)) * bk;
@@ -537,7 +537,7 @@ const linkMat = new THREE.ShaderMaterial({
     varying vec3 vCol; varying float vA, vS, vK, vD;
     void main() {
       vec3 home = introPos(position, aDelay), p = bend(home);
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); gl_Position.xy *= uGrow;
       float fl = uTime >= aFlash ? exp(-(uTime - aFlash) * 0.9) : 0.0;
       float bk = aBorn > -1000.0 ? smoothstep(0.0, 1.5, uTime - aBorn) : 1.0;
       vCol = mix(aColor, vec3(1.0), fl * 0.35) * (1.0 + 2.0 * fl);
@@ -592,7 +592,7 @@ const pulseMat = new THREE.ShaderMaterial({
       float t = fract(uPc * aSpeed + aPhase);
       vec4 mv = modelViewMatrix * vec4(mix(bend(position), bend(aEnd), t), 1.0);
       gl_PointSize = 2.4 * uScale / -mv.z;
-      gl_Position = projectionMatrix * mv;
+      gl_Position = projectionMatrix * mv; gl_Position.xy *= uGrow;
       vCol = aColor; vA = smoothstep(0.85, 1.0, uIntro) * sin(t * 3.14159) * (1.0 - 0.8 * uFocus);
     }`,
   fragmentShader: `varying vec3 vCol; varying float vA;
@@ -620,7 +620,7 @@ const burstMat = new THREE.ShaderMaterial({
       float e = mix(k * k * (3.0 - 2.0 * k), k, uBurstLin);   // uBurstLin 1 = steady pace (Drift's chained streams)
       vec4 mv = modelViewMatrix * vec4(mix(bend(position), bend(aEnd), e), 1.0);
       gl_PointSize = max(4.4 * uScale / -mv.z, uBurstMin);   // uBurstMin: Drift keeps its sparks visible when zoomed out (0 = original)
-      gl_Position = projectionMatrix * mv;
+      gl_Position = projectionMatrix * mv; gl_Position.xy *= uGrow;
       vCol = aColor; vA = sin(k * 3.14159);
     }`,
   fragmentShader: `varying vec3 vCol; varying float vA;
@@ -725,8 +725,8 @@ function layoutLights(now) {
   const f = H / 2 / Math.tan(camera.fov * Math.PI / 360), R = U.uBR.value * 1.07;
   camera.updateMatrixWorld();
   actV.set(0, 0, 0).applyMatrix4(camera.matrixWorldInverse);
-  const d = actV.length(), ahead = Math.max(-actV.z, 1), least = 0.16 * H, rad = d > R * 1.02 ? Math.max(least, f * R / Math.sqrt(d * d - R * R)) : 1e5;
-  const px = actV.x / ahead * f, py = actV.y / ahead * f;
+  const d = actV.length(), ahead = Math.max(-actV.z, 1), least = 0.16 * H, rad = d > R * 1.02 ? Math.max(least, spread * f * R / Math.sqrt(d * d - R * R)) : 1e5;
+  const px = spread * actV.x / ahead * f, py = spread * actV.y / ahead * f;
   const m = 0.045 * H;
   // one axis at a time: his circle, cut to what fits in the view, never smaller than `least`
   const fit = (c, lo, hi) => { let a = Math.max(lo, Math.min(c - rad, hi - 2 * least)), b = Math.min(hi, Math.max(c + rad, a + 2 * least)); return [(a + b) / 2, (b - a) / 2]; };
@@ -745,7 +745,7 @@ function layoutLights(now) {
       const on = U.uTime.value - aft[i] < 8; if (on !== lab._on) { lab._on = on; lab.classList.toggle('on', on); }
     }
     // the same spot in the brain's space, for the sparks that run from a light to his core
-    actV.set(x, y, 0.5).unproject(camera).sub(camera.position).normalize().multiplyScalar(Math.max(d, 40)).add(camera.position);
+    actV.set(x / spread, y / spread, 0.5).unproject(camera).sub(camera.position).normalize().multiplyScalar(Math.max(d, 40)).add(camera.position);
     const P = actPos[ACT_ORDER[i]]; P[0] = actV.x; P[1] = actV.y; P[2] = actV.z;
   }
   ag.attributes.position.needsUpdate = true;
@@ -761,14 +761,14 @@ const halos = [['#ff4f9a', 1.06, 0.20, 0.06], ['#43f3ff', 1.20, -0.16, -0.14], [
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(ang.length * 3), 3));
   g.setAttribute('aAng', new THREE.BufferAttribute(new Float32Array(ang), 1)); g.setAttribute('aStr', new THREE.BufferAttribute(new Float32Array(str), 1));
-  const hist = new Float32Array(64), u = {uBR: U.uBR, uTime: U.uTime, uC: {value: new THREE.Color(c)}, uR: {value: r}, uH: {value: hist}, uOn: {value: 0}};
+  const hist = new Float32Array(64), u = {uBR: U.uBR, uGrow: U.uGrow, uTime: U.uTime, uC: {value: new THREE.Color(c)}, uR: {value: r}, uH: {value: hist}, uOn: {value: 0}};
   const m = new THREE.ShaderMaterial({uniforms: u, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    vertexShader: `uniform float uBR, uTime, uR, uH[64]; attribute float aAng, aStr; varying float vH, vS;
+    vertexShader: `uniform float uBR, uGrow, uTime, uR, uH[64]; attribute float aAng, aStr; varying float vH, vS;
       void main() { float a = aAng * 6.28318, k = (1.0 - abs(aAng * 2.0 - 1.0)) * 62.0; int i = int(floor(k));
         float h = mix(uH[i], uH[i + 1], fract(k)); vH = h; vS = aStr;
         float r = uBR * (uR + 0.16 * h * (aStr - 0.15) + 0.012 * sin(a * 5.0 + uTime * 0.8 + aStr * 3.0));
         float y = uBR * (0.14 * h * sin(aStr * 3.14159 + a * 2.0) + 0.02 * sin(a * 3.0 - uTime * 0.6));
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(sin(a) * r, y, cos(a) * r, 1.0); }`,
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(sin(a) * r, y, cos(a) * r, 1.0); gl_Position.xy *= uGrow; }`,
     fragmentShader: `uniform vec3 uC; uniform float uOn; varying float vH, vS;
       void main() { gl_FragColor = vec4(mix(uC, vec3(1.0), 0.35 * vH), uOn * (0.10 + 0.5 * vH) * (1.0 - 0.6 * vS)); }`});
   const o = new THREE.LineSegments(g, m); o.frustumCulled = false; o.rotation.set(tx, 0, tz); halo.add(o);
@@ -836,7 +836,7 @@ function showTrace(i) {
 }
 
 const ray = new THREE.Raycaster(); ray.params.Points.threshold = 1.4;
-const mouse = new THREE.Vector2(9, 9); let hover = -1, focus = -1, lastMove = 0, idleSince = performance.now();
+const mouse = new THREE.Vector2(9, 9), mouseIn = new THREE.Vector2(); let hover = -1, focus = -1, lastMove = 0, idleSince = performance.now();
 const nodeObj = brain.children.find(o => o.isPoints && o.material === nodeMat);
 addEventListener('pointermove', e => { const r = renderer.domElement.getBoundingClientRect();
   mouse.set((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); lastMove = performance.now(); });
@@ -893,10 +893,12 @@ addEventListener('resize', () => {
   U.uScale.value = VH() * 0.5 * renderer.getPixelRatio();
 });
 
-// EXPAND (2026-12-31, Myra: "it doesnt seem like it expands it just gets closer"). It used to scale the whole brain evenly,
-// and something that grows evenly looks exactly like the camera moving in. Now the memories are sorted into
-// neighbourhoods: those move apart from each other a lot, the memories inside one only a little, so real gaps open up
-// between them, and the camera backs off part of the way so the wider brain stays in view.
+// EXPAND, two things at once (2027-01-02, Myra: "i like the groups", "i just want it to expand as well").
+// 1. He opens up: every memory slides outward on screen by uGrow while the dots, the lines' thickness, the camera and the
+//    stars behind him stay put. (Scaling him in 3D rushed near memories at the camera: "it just gets closer". And the
+//    12-31 version backed the camera off, which cancelled the growth: "it just like reorders it".)
+// 2. The groups stay groups: each neighbourhood grows a bit slower than the distance between neighbourhoods, so there is
+//    more room inside them AND clear gaps between them. Their centres never move relative to each other.
 const pos0 = pos.slice(), hood = new Int16Array(CAP), HOODS = Math.min(26, mem.length), hoodC = new Float32Array(HOODS * 3);
 {
   const d2 = (i, h) => (pos0[i * 3] - hoodC[h * 3]) ** 2 + (pos0[i * 3 + 1] - hoodC[h * 3 + 1]) ** 2 + (pos0[i * 3 + 2] - hoodC[h * 3 + 2]) ** 2;
@@ -910,24 +912,18 @@ const pos0 = pos.slice(), hood = new Int16Array(CAP), HOODS = Math.min(26, mem.l
     for (let h = 0; h < HOODS; h++) if (sum[h * 4 + 3]) for (let k = 0; k < 3; k++) hoodC[h * 3 + k] = sum[h * 4 + k] / sum[h * 4 + 3];
   }
 }
-let grown = 1;   // how much wider he is now than at spread 1
-const place = i => { const h = hood[i] * 3, inner = Math.pow(spread, 0.35);
-  for (let k = 0; k < 3; k++) pos[i * 3 + k] = hoodC[h + k] * spread + (pos0[i * 3 + k] - hoodC[h + k]) * inner; };
-const meanR = () => { let s = 0; for (let i = 0; i < N0; i++) s += Math.hypot(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]); return s / N0; };
-const meanR0 = meanR();
+const place = i => { const h = hood[i] * 3, inner = Math.pow(Math.max(1, spread), -0.45);   // on screen a group grows by spread^0.55
+  for (let k = 0; k < 3; k++) pos[i * 3 + k] = hoodC[h + k] + (pos0[i * 3 + k] - hoodC[h + k]) * inner; };
 function applySpread() {
+  U.uGrow.value = spread; controls.panSpeed = 1 / spread;
+  const was = focus >= 0 ? P(focus) : null;
   for (let i = 0; i < mem.length; i++) place(i);
   links.forEach((l, j) => { const a = idx.get(l.from) * 3, b = idx.get(l.to) * 3;
     for (let k = 0; k < 3; k++) { lpos[j * 6 + k] = pos[a + k]; lpos[j * 6 + 3 + k] = pos[b + k]; } });
   strong.forEach(([j], i) => { for (let k = 0; k < 3; k++) { pa[i * 3 + k] = lpos[j * 6 + k]; pb[i * 3 + k] = lpos[j * 6 + 3 + k]; } });
   for (const at of [ng.attributes.position, lg.attributes.position, pg.attributes.position, pg.attributes.aEnd]) at.needsUpdate = true;
-  const was = grown; grown = meanR() / meanR0;
-  U.uBR.value = SCENE_R * FIT * grown;
-  grid.position.y = -SCENE_R * 1.25 * FIT * grown; grid.scale.setScalar(grown);
-  if (flyT >= 1) {   // back the camera off part of the way
-    const off = camera.position.clone().sub(controls.target).multiplyScalar(Math.pow(grown / was, 0.7));
-    if (focus >= 0) controls.target.set(...P(focus)); else controls.target.multiplyScalar(grown / was);
-    camera.position.copy(controls.target).add(off);
+  if (was && flyT >= 1) {   // a clicked memory stays in the middle
+    const d = new THREE.Vector3(...P(focus)).sub(new THREE.Vector3(...was)); controls.target.add(d); camera.position.add(d);
   }
 }
 function setSpread(v) { spreadT = clamp(v, 0.3, 6); }
@@ -1462,7 +1458,7 @@ function frame(now) {
   controls.update(dt);
   layoutLights(now);
   if (!EMBED && now - lastPick > 45 && now - lastMove < 1500 && U.uIntro.value > 1) {
-    lastPick = now; ray.setFromCamera(mouse, camera);
+    lastPick = now; ray.setFromCamera(mouseIn.copy(mouse).divideScalar(spread), camera);
     const hit = ray.intersectObject(nodeObj, false).find(h => focus < 0 || lit[h.index]);
     const h = hit ? hit.index : -1;
     if (h !== hover) { hover = h; U.uHover.value = h; renderer.domElement.style.cursor = h >= 0 ? 'pointer' : ''; if (focus < 0) showTrace(h); }
